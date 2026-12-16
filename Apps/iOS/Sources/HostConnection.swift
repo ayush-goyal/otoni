@@ -87,11 +87,38 @@ final class HostConnection: ObservableObject {
 
     // MARK: Lifecycle
 
+    @Published private(set) var switchingDisplay = false
+    private var switchToken = UUID()
+    private var awaitingCameraAck = false
+    private var lastCameraFrame = Date.distantPast
+
+    func sendCamera(_ jpeg: Data?) {
+        guard hostInfo?.supportsCamera == true, phase == .streaming else { return }
+        guard jpeg == nil || (!awaitingCameraAck && (!voiceLive || Date().timeIntervalSince(lastCameraFrame) >= 1)) else { return }
+        if jpeg != nil { lastCameraFrame = Date() }
+        awaitingCameraAck = jpeg != nil
+        sendSession(.camera(jpeg: jpeg))
+    }
+
     func selectDisplay(_ display: DisplayInfo) {
         guard hostInfo?.supportsDisplaySelection == true,
               hostInfo?.displays.contains(display) == true else { return }
+        guard !switchingDisplay else { return }
         selectedDisplay = display.isMain ? nil : display.id
-        connect()
+        if hostInfo?.supportsLiveSwitch == true, phase == .streaming {
+            switchingDisplay = true
+            motion = MotionBatch()
+            sendSession(.selectDisplay(id: display.id))
+            let current = UUID()
+            switchToken = current
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(6))
+                guard let self, switchToken == current, switchingDisplay else { return }
+                connect()
+            }
+        } else {
+            connect()
+        }
     }
 
     func connect() {
@@ -249,6 +276,8 @@ final class HostConnection: ObservableObject {
     }
 
     private func teardown() {
+        switchingDisplay = false
+        awaitingCameraAck = false
         attempt &+= 1
         deadline?.cancel()
         deadline = nil
@@ -341,6 +370,12 @@ final class HostConnection: ObservableObject {
 
     private func handle(_ message: SessionMessage) {
         switch message {
+        case .cameraAck:
+            awaitingCameraAck = false
+        case .displaySelected:
+            switchingDisplay = false
+        case .selectDisplay, .camera:
+            break
         case .hostInfo(let info):
             hostInfo = info
             if let selectedDisplay, !info.displays.contains(where: { $0.id == selectedDisplay }) {
@@ -545,7 +580,7 @@ final class HostConnection: ObservableObject {
     /// Uses the WebRTC data channel when there is one, otherwise the (tunneled) signaling channel.
     func send(_ event: InputEvent) {
         guard secure != nil else { return }
-        if skydive?.isWorking == true {
+        if switchingDisplay || skydive?.isWorking == true {
             switch event {
             case .pointerMove, .pointerButton(_, true, _, _), .scroll, .key, .text: return
             default: break

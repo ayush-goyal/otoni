@@ -379,6 +379,8 @@ final class HostController: ObservableObject {
         let chatGPT = OtoniConstants.chatGPTBundleIDs.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first != nil
         var info = HostInfo(hostName: identity.hostName, displays: displays, chatGPTInstalled: chatGPT, permissions: Permissions.current)
         info.supportsDisplaySelection = true
+        info.supportsLiveSwitch = true
+        info.supportsCamera = true
         return info
     }
 

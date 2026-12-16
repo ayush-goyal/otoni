@@ -26,7 +26,7 @@ let package = Package(name: "OtoniCore", targets: [
 ], swiftLanguageModes: [.v5])
 SWIFT
 cp "${sources[@]}" Sources/OtoniCore/
-cp "$tests"/{PairingLink,VoiceCapture,RemoteControls,InputSequencer,SessionPolicy}Tests.swift Tests/OtoniCoreTests/
+cp "$tests"/{BrowserWire,PairingLink,VoiceCapture,RemoteControls,InputSequencer,SessionPolicy}Tests.swift Tests/OtoniCoreTests/
 swift test
 
 # Type-check and drive the real coordinator with deterministic transport doubles.

@@ -70,7 +70,16 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await stream.startCapture()
+        // The initial frame can arrive before startCapture returns on a static desktop.
+        try genLock.withLock {
+            guard generation == gen, !Task.isCancelled else { throw CancellationError() }
+            self.stream = stream
+        }
+        do { try await stream.startCapture() }
+        catch {
+            genLock.withLock { if self.stream === stream { self.stream = nil } }
+            throw error
+        }
         // stop() ran while we were starting: don't leave a capture running that nobody will stop.
         guard genLock.withLock({
             guard generation == gen, !Task.isCancelled else { return false }
@@ -106,7 +115,7 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     // MARK: SCStreamOutput
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, sampleBuffer.isValid, let pixelBuffer = sampleBuffer.imageBuffer else { return }
+        guard genLock.withLock({ self.stream === stream }), type == .screen, sampleBuffer.isValid, let pixelBuffer = sampleBuffer.imageBuffer else { return }
         #if DEBUG
         if Synthetic.enabled { return synthetic.feed(pixelBuffer, fps: syntheticFPS) { [weak self] in self?.emit($0) } }
         #endif
@@ -115,7 +124,7 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        onStop?(error)
+        if genLock.withLock({ self.stream === stream }) { onStop?(error) }
     }
 
     // MARK: Private

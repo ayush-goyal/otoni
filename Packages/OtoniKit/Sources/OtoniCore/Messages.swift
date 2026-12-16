@@ -99,6 +99,11 @@ public enum SessionMessage: Codable, Equatable, Sendable {
     case hostInfo(HostInfo)
     /// Client -> host: start (or restart) the media session. Host replies with `offer`.
     case startStream(StreamRequest)
+    // Sent only after HostInfo advertises support.
+    case selectDisplay(id: UInt32)
+    case displaySelected(id: UInt32)
+    case camera(jpeg: Data?)
+    case cameraAck
     case offer(SessionDescription)
     case answer(SessionDescription)
     case ice(IceCandidate)
@@ -188,6 +193,8 @@ public struct HostInfo: Codable, Equatable, Sendable {
     public var chatGPTInstalled: Bool
     public var permissions: HostPermissions
     public var supportsDisplaySelection: Bool?
+    public var supportsLiveSwitch: Bool?
+    public var supportsCamera: Bool?
 
     public init(hostName: String, displays: [DisplayInfo], chatGPTInstalled: Bool, permissions: HostPermissions) {
         self.hostName = hostName

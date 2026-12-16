@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>C3 Remote</title><link rel="stylesheet" href="/style.css"><script defer src="/phone.js"></script></head>
+<body><header><strong>C3</strong><span id="status" role="status">Scan the browser QR code on your Mac.</span><button id="close">End</button></header>
+<main><section><video id="live" muted autoplay playsinline hidden></video><img id="screen" alt="Mac display" hidden>
+<video id="camera" muted autoplay playsinline hidden></video></section>
+<aside><button id="join" hidden>Connect</button>
+<fieldset disabled id="controls">
+<select id="displays" aria-label="Mac display"></select>
+<button id="mic">Talk</button><button id="share">Camera</button>
+<button id="touch" aria-pressed="false">Tap to click</button><button id="type">Type</button>
+<button id="stop">Stop task</button>
+</fieldset></aside></main>
+<dialog id="keyboard"><form method="dialog">
+<label>Type into the focused Mac app<textarea id="draft" rows="4" maxlength="2000" autocomplete="off" autocapitalize="off"></textarea></label>
+<button value="cancel">Cancel</button> <button value="send">Type on Mac</button>
+</form></dialog>
+<footer>Camera and voice go to your Mac. End the session before leaving this tab.</footer></body></html>

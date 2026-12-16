@@ -38,7 +38,7 @@
 		<string>_otoni._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the QR code displayed by C3 on your Mac to pair this device. C3 does not record or upload camera video.</string>
+	<string>Scan a pairing code or share a live camera preview with your paired Mac when you choose Camera.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>C3 connects to your Mac on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>

@@ -14,6 +14,22 @@ Use a trackpad, type, switch displays or talk to Skydive while you watch your Ma
 
 C3 is an independent fork by **Marcus Gibson**, based on [Otoni](https://github.com/ayush-goyal/otoni) by **Ayush Goyal and the Otoni contributors**. The original MIT copyright notice and Git history are preserved.
 
+## Use Safari on your iPhone
+
+This experimental browser client skips the iOS build. You still need the C3 Mac host. On the Mac, install macOS 26+, Xcode 26+ and Node.js 24+. Install [Tailscale](https://tailscale.com/docs/reference/tailscale-cli/serve) on both devices. Connect both devices to the same tailnet. Reserve HTTPS port 8443 on this Mac for C3.
+
+1. From this checkout on the Mac, run `bash tools/browser-mac.sh --build`. This builds and opens a locally signed Debug host, installs the locked browser dependencies and runs Tailscale Serve in the foreground. If C3 is already running with the latest changes, omit `--build`.
+2. Follow any Tailscale HTTPS setup prompt. Grant C3 screen recording and Accessibility permissions. For voice, set up C3 Microphone and open Skydive on the Mac.
+3. In **C3 → Home → Pair a browser**, click **Load browser code**. Scan that QR with iPhone Camera, open Safari, tap **Connect** and approve **C3 Browser** on the Mac. Only approve requests you started. This grants control of the Mac.
+4. Choose a display, turn on **Tap to click**, or use **Type** to send reviewed text without Return. **Talk** sends microphone audio to the Mac. **Camera** shows a floating preview on the Mac, visible to anyone or any app able to see its screen. Rotate to landscape for side controls.
+5. Tap **End** and stop the helper with Control-C. Remove old C3 Browser entries in Devices. The browser key lives only in the open page, so refreshing or closing it requires a fresh code.
+
+The browser uses the existing C3 pairing handshake and encrypted WebSocket messages. WebRTC carries direct video when available. A slow or unavailable direct link can fall back to acknowledged JPEG snapshots. The helper listens on loopback port 7431 and forwards only to C3 on port 7420. Use ordinary Tailscale Serve, never public Funnel. Keep the QR private. The website receives the pairing secret in the URL fragment and removes it from history on load.
+
+Browser recovery retries up to five times while the page stays open. Camera and microphone stop on backgrounding or connection loss and require a fresh tap. Check the Mac if Skydive’s mute state is unclear. Other apps using the Mac’s default input may hear the audio. The phone camera preview is low-rate, with one frame awaiting acknowledgement at a time.
+
+The browser workflow and camera sharing were inspired by [Pocketdive](https://github.com/Samraaj/Pocketdive) by @akhchandan and @Samraaj. C3 implements these features independently using its own protocol.
+
 ## What changed in this fork
 
 C3 adds one-handed Mac controls and improves microphone handling on iPhone and iPad.
@@ -38,7 +54,7 @@ The layout takes inspiration from [Nimvo](https://nimvo.cwb.sh/).
 
 ### Tune a session
 
-Tap the Mac name, then **Connection & Controls**. See authentication and first-frame timing, network round trip and permissions. Adjust pointer speed or move the precision button to the left. With both apps updated, changing displays reconnects to the selected screen.
+Tap the Mac name, then **Connection & Controls**. See authentication and first-frame timing, network round trip and permissions. Adjust pointer speed or move the precision button to the left. With both apps updated, changing displays keeps the authenticated session. Older hosts use the reconnect path. Choose **Share camera with Mac** here for a live preview. Closing the sheet or leaving the app stops capture.
 
 - **Direct Only** skips the relay and Cloudflare tunnel on the next connection. Wi-Fi and Tailscale still work.
 - **Low Data** starts directly in JPEG snapshot mode. **Adaptive relay video** adjusts the H.264 bitrate and number of frames in flight on an updated Mac. Switch it off for fixed limits.

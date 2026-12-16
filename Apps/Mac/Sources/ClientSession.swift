@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import ImageIO
 import OtoniCore
 @preconcurrency import WebRTC
 
@@ -14,6 +15,9 @@ final class ClientSession: Identifiable {
     private var secure: SecureChannel?
     private var peer: HostPeer?
     private var glance: GlanceStreamer?
+    private var glanceRequest: GlanceRequest?
+    private var cameraPanel: NSPanel?
+    private var cameraExpiry: DispatchWorkItem?
     private var startup: Task<Void, Never>?
     /// "Allow?" prompt for a new device that just used a pairing code.
     private var approval: PairingApproval?
@@ -40,6 +44,7 @@ final class ClientSession: Identifiable {
         channel.onMessage = { [weak self] in self?.receive($0) }
         channel.onState = { [weak self] state in
             guard let self, case .closed = state else { return }
+            MainActor.assumeIsolated { self.hideCamera() }
             self.cancelApproval()
             self.stopMedia()
             self.onClosed?(self)
@@ -56,6 +61,7 @@ final class ClientSession: Identifiable {
     }
 
     func disconnect(reason: String) {
+        MainActor.assumeIsolated { hideCamera() }
         channel.onMessage = nil
         stopMedia()
         send(.bye(reason: reason))
@@ -114,6 +120,38 @@ final class ClientSession: Identifiable {
 
     private func handle(_ message: SessionMessage) {
         switch message {
+        case .camera(let jpeg):
+            MainActor.assumeIsolated {
+                if let jpeg { showCamera(jpeg) } else { hideCamera() }
+            }
+            if jpeg != nil { send(.cameraAck) }
+        case .cameraAck:
+            break
+        case .displaySelected:
+            break
+        case .selectDisplay(let id):
+            guard hostInfo().displays.contains(where: { $0.id == id }) else {
+                send(.bye(reason: "Display disconnected. Reconnect to refresh displays."))
+                return
+            }
+            if let peer, media == .live {
+                startup?.cancel()
+                startup = Task { @MainActor in
+                    do {
+                        try await peer.selectDisplay(id)
+                        guard self.peer === peer, !Task.isCancelled else { return }
+                        self.send(.displaySelected(id: id))
+                    } catch {
+                        guard self.peer === peer, !Task.isCancelled else { return }
+                        self.send(.bye(reason: "Could not switch displays. Reconnect to try again."))
+                    }
+                }
+            } else if media == .glance, var request = glanceRequest {
+                request.displayId = id
+                startGlance(request, switchingTo: id)
+            } else {
+                send(.bye(reason: "Screen stream unavailable. Reconnect to retry."))
+            }
         case .startStream(let req):
             if ProcessInfo.processInfo.environment["OTONI_FORCE_GLANCE"] != nil {
                 // Debug: behave as if no direct path exists so glance mode can be tested on one machine.
@@ -135,6 +173,41 @@ final class ClientSession: Identifiable {
         case .offer, .hostInfo, .frame, .video, .hostEvent, .relayAccess:
             break
         }
+    }
+
+    @MainActor private func hideCamera() {
+        cameraExpiry?.cancel()
+        cameraExpiry = nil
+        cameraPanel?.orderOut(nil)
+        cameraPanel = nil
+    }
+
+    // Camera data stays in memory. Bound both encoded bytes and decoded dimensions.
+    @MainActor private func showCamera(_ data: Data) {
+        guard data.count <= 128 * 1024, data.starts(with: [0xff, 0xd8, 0xff]),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Int,
+              let height = props[kCGImagePropertyPixelHeight] as? Int,
+              (1...1024).contains(width), (1...1024).contains(height),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
+        let panel = cameraPanel ?? NSPanel(contentRect: NSRect(x: 80, y: 100, width: 400, height: 320),
+                                           styleMask: [.titled, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+        if cameraPanel == nil {
+            panel.title = "C3 · Phone camera"
+            panel.level = .floating
+            panel.hidesOnDeactivate = false
+            let view = NSImageView()
+            view.imageScaling = .scaleProportionallyUpOrDown
+            panel.contentView = view
+            cameraPanel = panel
+            panel.orderFrontRegardless()
+        }
+        (panel.contentView as? NSImageView)?.image = NSImage(cgImage: image, size: .zero)
+        cameraExpiry?.cancel()
+        let expire = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.hideCamera() } }
+        cameraExpiry = expire
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: expire)
     }
 
     // MARK: Media
@@ -169,7 +242,8 @@ final class ClientSession: Identifiable {
         }
     }
 
-    private func startGlance(_ req: GlanceRequest) {
+    private func startGlance(_ req: GlanceRequest, switchingTo: UInt32? = nil) {
+        glanceRequest = req
         stopMedia()
         guard Permissions.screenRecording else {
             send(.bye(reason: "Screen Recording permission is not granted on the Mac."))
@@ -190,7 +264,10 @@ final class ClientSession: Identifiable {
         injector.onNotice = { [weak self] text in DispatchQueue.main.async { self?.send(.hostEvent(.notice(text))) } }
         startup = Task { @MainActor in
             guard self.glance === g, !Task.isCancelled else { return }
-            do { try await g.start(injector: injector) } catch {
+            do {
+                try await g.start(injector: injector)
+                if let switchingTo, self.glance === g, !Task.isCancelled { self.send(.displaySelected(id: switchingTo)) }
+            } catch {
                 guard self.glance === g, !(error is CancellationError) else { return }
                 self.send(.bye(reason: "Could not start screen capture: \(error.localizedDescription)"))
             }

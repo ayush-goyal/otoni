@@ -72,6 +72,20 @@ final class HostPeer: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         await MainActor.run { onSignal?(.offer(SessionDescription(offer))) }
     }
 
+    func selectDisplay(_ id: UInt32) async throws {
+        injector.reset()
+        capturer.stop()
+        try Task.checkCancellation()
+        let target = try await capturer.start(displayID: id, maxLongEdge: request.maxLongEdge, maxFramerate: request.maxFramerate)
+        try lifecycle.withLock {
+            guard !closed, !Task.isCancelled else {
+                capturer.stop()
+                throw CancellationError()
+            }
+            injector.setTarget(bounds: target.boundsInPoints)
+        }
+    }
+
     func handle(_ message: SessionMessage) {
         switch message {
         case .answer(let d):

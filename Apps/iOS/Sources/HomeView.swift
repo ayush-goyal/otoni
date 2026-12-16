@@ -680,6 +680,7 @@ struct FakeDesktop: View {
 private struct ConnectionDetails: View {
     @ObservedObject var connection: HostConnection
     @Environment(\.dismiss) private var dismiss
+    @State private var sharingCamera = false
     @AppStorage("lowDataScreen") private var lowData = false
     @AppStorage("directOnly") private var directOnly = false
     @AppStorage("adaptiveRelay") private var adaptive = true
@@ -700,6 +701,13 @@ private struct ConnectionDetails: View {
                     if let note = connection.statusNotice { Text(note).font(.footnote) }
                 }
                 if let info = connection.hostInfo {
+                    if info.supportsCamera == true {
+                        Button { sharingCamera = true } label: {
+                            Label("Share camera with Mac", systemImage: "camera")
+                        }
+                        .disabled(connection.phase != .streaming)
+                        .sheet(isPresented: $sharingCamera) { CameraShare(connection: connection) }
+                    }
                     Section("Permissions") {
                         check("Mac screen", info.permissions.screenRecording, "Allow Screen Recording in Mac System Settings.")
                         check("Mac control", info.permissions.accessibility, "Allow Accessibility in Mac System Settings.")
@@ -712,7 +720,7 @@ private struct ConnectionDetails: View {
                         }
                     }
                     if info.supportsDisplaySelection == true && info.displays.count > 1 {
-                        Section("Display · reconnects when changed") {
+                        Section(info.supportsLiveSwitch == true ? "Display" : "Display · reconnects when changed") {
                             ForEach(info.displays) { screen in
                                 Button {
                                     dismiss()

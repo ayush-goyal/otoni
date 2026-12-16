@@ -84,6 +84,19 @@ private struct SidebarFooter: View {
 // MARK: - Home: status, pairing, devices
 
 private struct HomePane: View {
+    @State private var browserOrigin = ""
+    @State private var showBrowser = false
+
+    private func browserURL(_ invite: PairingInvite) -> String? {
+        guard let url = URL(string: browserOrigin.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme == "https", let name = url.host, name.hasSuffix(".ts.net"),
+              url.user == nil, url.password == nil, url.port == 8443,
+              var components = URLComponents(url: invite.url, resolvingAgainstBaseURL: false) else { return nil }
+        components.queryItems = components.queryItems?.filter { ["v", "id", "k", "i", "t"].contains($0.name) }
+        guard let query = components.percentEncodedQuery else { return nil }
+        return "https://\(name):8443/#\(query)"
+    }
+
     @EnvironmentObject var host: HostController
 
     var body: some View {
@@ -138,6 +151,24 @@ private struct HomePane: View {
                         Button("New Code") { host.createInvite() }.padding(.top, 2)
                     }
                     Spacer()
+                }
+            }
+
+            Section("Safari · no iPhone app required") {
+                DisclosureGroup("Pair a browser", isExpanded: $showBrowser) {
+                    Text("Run tools/browser-mac.sh on this Mac with Tailscale connected on both devices.")
+                    Button("Load browser code") {
+                        let file = URL.applicationSupportDirectory.appending(path: "C3/browser-origin")
+                        browserOrigin = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                        host.createInvite()
+                    }
+                    if let invite = host.invite, let link = browserURL(invite),
+                       let qr = QRCode.image(for: link, size: 480) {
+                        Image(nsImage: qr).interpolation(.none).resizable().frame(width: 230, height: 230)
+                        Text("Scan in Camera, then approve C3 Browser on this Mac.")
+                    } else {
+                        Text("Waiting for the browser helper and pairing code.").foregroundStyle(.secondary)
+                    }
                 }
             }
 

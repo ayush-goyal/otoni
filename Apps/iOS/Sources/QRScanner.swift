@@ -102,3 +102,94 @@ extension View {
         }
     }
 }
+
+@preconcurrency import AVFoundation
+import CoreImage
+
+/// A separate, explicit camera session. Never resume capture automatically.
+struct CameraShare: View {
+    @ObservedObject var connection: HostConnection
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var capture = CameraFeed()
+    @State private var preview: UIImage?
+    @State private var failed = false
+    @State private var running = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Text("Camera → \(connection.host.name)").font(.headline)
+            if let preview {
+                Image(uiImage: preview).resizable().scaledToFit()
+            } else if failed {
+                Text("Camera unavailable. Check camera access in Settings.")
+            } else { ProgressView() }
+            Text("Visible on the Mac and to apps that can see its screen.").font(.footnote)
+            Button("Stop sharing", role: .destructive) { stop() }.buttonStyle(.borderedProminent)
+        }
+        .padding()
+        .task {
+            guard await AVCaptureDevice.requestAccess(for: .video) else { failed = true; return }
+            guard !Task.isCancelled, phase == .active, connection.phase == .streaming else { dismiss(); return }
+            running = true
+            capture.start { data in
+                guard running else { return }
+                guard let data else { failed = true; return }
+                preview = UIImage(data: data)
+                connection.sendCamera(data)
+            }
+        }
+        .onChange(of: phase) { _, state in if state != .active { stop() } }
+        .onChange(of: connection.phase) { _, state in if state != .streaming { stop() } }
+        .onDisappear { finish() }
+    }
+
+    private func stop() { finish(); dismiss() }
+    private func finish() {
+        running = false
+        capture.stop()
+        connection.sendCamera(nil)
+    }
+}
+
+private final class CameraFeed: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    private let queue = DispatchQueue(label: "c3.phone.camera")
+    private let session = AVCaptureSession()
+    private let context = CIContext()
+    private var deliver: (@MainActor (Data?) -> Void)?
+    private var last = 0.0
+
+    func start(_ callback: @escaping @MainActor (Data?) -> Void) {
+        queue.async { [self] in
+            let output = AVCaptureVideoDataOutput()
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+                  let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else {
+                DispatchQueue.main.async { callback(nil) }
+                return
+            }
+            session.sessionPreset = .vga640x480
+            session.addInput(input)
+            guard session.canAddOutput(output) else { DispatchQueue.main.async { callback(nil) }; return }
+            output.alwaysDiscardsLateVideoFrames = true
+            output.setSampleBufferDelegate(self, queue: queue)
+            session.addOutput(output)
+            deliver = callback
+            session.startRunning()
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in deliver = nil; session.stopRunning() }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - last >= 0.25, let deliver, let buffer = sampleBuffer.imageBuffer else { return }
+        last = now
+        let image = CIImage(cvPixelBuffer: buffer).oriented(.right)
+        guard let data = context.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(),
+                    options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.55]),
+              data.count <= 128 * 1024 else { return }
+        DispatchQueue.main.async { deliver(data) }
+    }
+}

@@ -105,6 +105,31 @@ struct VoiceStreamer { static let sampleRate = 16000 }
         ch.onMessage?(.sealed(.init(seq: 1, box: Data())))
         try await Task.sleep(for: .milliseconds(40))
         precondition(c.phase == .streaming)
+        let screen = DisplayInfo(id: 7, name: "Desk", widthPoints: 100, heightPoints: 100, isMain: false)
+        var info = HostInfo(hostName: "Mac", displays: [screen], chatGPTInstalled: false,
+                            permissions: .init(screenRecording: true, accessibility: true))
+        info.supportsDisplaySelection = true
+        info.supportsLiveSwitch = true
+        info.supportsCamera = true
+        func receive(_ message: SessionMessage) {
+            SecureChannel.next = message
+            ch.onMessage?(.sealed(.init(seq: 2, box: Data())))
+        }
+        receive(.hostInfo(info))
+        let attempt = c.attempt
+        c.selectDisplay(screen)
+        precondition(c.switchingDisplay && c.attempt == attempt && SecureChannel.sent.last == .selectDisplay(id: 7))
+        receive(.displaySelected(id: 7))
+        precondition(!c.switchingDisplay && c.phase == .streaming)
+        c.sendCamera(Data([1]))
+        c.sendCamera(Data([2]))
+        precondition(SecureChannel.sent.last == .camera(jpeg: Data([1])))
+        receive(.cameraAck)
+        c.sendCamera(Data([3]))
+        precondition(SecureChannel.sent.last == .camera(jpeg: Data([3])))
+        c.sendCamera(nil)
+        precondition(SecureChannel.sent.last == .camera(jpeg: nil))
+        print("Display switch retained session and camera respected backpressure")
         let oldHandler = ch.onMessage
         ch.onState?(.closed(nil))
         precondition(c.retryNumber == 1)

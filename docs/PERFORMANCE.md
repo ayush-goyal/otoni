@@ -30,7 +30,7 @@ OTONI_TEST_HANDOFFS=100 tools/check-controls.sh
 tools/check-controls.sh bench 30
 ```
 
-The portable checks parse both apps, compile a dependency-free subset of OtoniCore, run its 20 tests and exercise HostConnection with the transport harness. They do not type-check SwiftUI or Apple media APIs. The relay typecheck and all 21 local end-to-end tests passed independently. See the [relay setup](../server/README.md).
+The portable checks parse both apps, compile a dependency-free subset of OtoniCore, run its 22 tests and exercise HostConnection with the transport harness. They do not type-check SwiftUI or Apple media APIs. The relay typecheck and all 21 local end-to-end tests passed independently. See the [relay setup](../server/README.md).
 
 ## Before distribution
 
