@@ -131,16 +131,14 @@ enum NetworkAddresses {
 // MARK: - QR
 
 enum QRCode {
-    static func image(for string: String, size: CGFloat = 280) -> NSImage? {
-        let f = CIFilter.qrCodeGenerator()
-        f.message = Data(string.utf8)
-        f.correctionLevel = "M"
-        guard let output = f.outputImage else { return nil }
-        let scale = size / output.extent.width
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let rep = NSCIImageRep(ciImage: scaled)
-        let img = NSImage(size: rep.size)
-        img.addRepresentation(rep)
-        return img
+    private static let context = CIContext()
+
+    static func image(for string: String) -> CGImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(string.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        // Keep one pixel per module. SwiftUI draws it at an integer multiple without smoothing.
+        return context.createCGImage(output, from: output.extent)
     }
 }

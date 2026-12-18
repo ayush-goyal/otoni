@@ -20,9 +20,11 @@ This experimental browser client skips the iOS build. You still need the C3 Mac 
 
 1. From this checkout on the Mac, run `bash tools/browser-mac.sh --build`. This builds and opens a locally signed Debug host, installs the locked browser dependencies and runs Tailscale Serve in the foreground. If C3 is already running with the latest changes, omit `--build`.
 2. Follow any Tailscale HTTPS setup prompt. Grant C3 screen recording and Accessibility permissions. For voice, set up C3 Microphone and open Skydive on the Mac.
-3. In **C3 → Home → Pair a browser**, click **Load browser code**. Scan that QR with iPhone Camera, open Safari, tap **Connect** and approve **C3 Browser** on the Mac. Only approve requests you started. This grants control of the Mac.
+3. In setup or **C3 → Home → Pair a device**, select **Safari**. It’s selected automatically when the helper is detected. Scan with iPhone Camera, open Safari, tap **Connect** and approve **C3 Browser** on the Mac. Only approve requests you started. This grants control of the Mac.
 4. Choose a display, turn on **Tap to click**, or use **Type** to send reviewed text without Return. **Talk** sends microphone audio to the Mac. **Camera** shows a floating preview on the Mac, visible to anyone or any app able to see its screen. Rotate to landscape for side controls.
 5. Tap **End** and stop the helper with Control-C. Remove old C3 Browser entries in Devices. The browser key lives only in the open page, so refreshing or closing it requires a fresh code.
+
+**If Camera says “No usable data”**, check that **Safari** is selected. The **C3 iPhone app** code uses a custom link that needs the installed app. If necessary, use **Copy Safari link** and paste it into Safari on your own iPhone using Universal Clipboard. Keep the helper running and the pairing screen open until you approve the connection. Never post or send the private link.
 
 The browser uses the existing C3 pairing handshake and encrypted WebSocket messages. WebRTC carries direct video when available. A slow or unavailable direct link can fall back to acknowledged JPEG snapshots. The helper listens on loopback port 7431 and forwards only to C3 on port 7420. Use ordinary Tailscale Serve, never public Funnel. Keep the QR private. The website receives the pairing secret in the URL fragment and removes it from history on load.
 

@@ -46,6 +46,26 @@ public struct PairingInvite: Equatable, Sendable {
         return c.url!
     }
 
+    /// The helper serves Safari at the root. Keep secrets out of HTTP requests and logs.
+    public func browserURL(origin: String) -> URL? {
+        guard var site = URLComponents(string: origin.trimmingCharacters(in: .whitespacesAndNewlines)),
+              site.scheme == "https", site.port == 8443, let name = site.host,
+              name.hasSuffix(".ts.net"), name.range(of: #"^[a-zA-Z0-9.-]+$"#, options: .regularExpression) != nil,
+              site.user == nil, site.password == nil, site.path.isEmpty || site.path == "/",
+              site.query == nil, site.fragment == nil else { return nil }
+        var fields = URLComponents()
+        fields.queryItems = [
+            .init(name: "v", value: String(OtoniConstants.protocolVersion)),
+            .init(name: "id", value: hostId),
+            .init(name: "k", value: hostPublicKey.base64URLEncoded),
+            .init(name: "i", value: inviteId),
+            .init(name: "t", value: token.base64URLEncoded)
+        ]
+        site.path = "/"
+        site.percentEncodedFragment = fields.percentEncodedQuery
+        return site.url
+    }
+
     public init?(url: URL) {
         guard url.scheme == OtoniConstants.urlScheme || url.scheme == "otoni", url.host == "pair",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems

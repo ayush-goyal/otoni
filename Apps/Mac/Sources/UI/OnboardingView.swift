@@ -15,7 +15,6 @@ struct OnboardingView: View {
     @State private var step: OnboardingStep
     /// Permissions the user clicked Allow on that aren't granted yet.
     @State private var pending: Set<AccessKind> = []
-    @State private var qr: CGImage?
 
     static let size = CGSize(width: 620, height: 640)
     static let stageHeight: CGFloat = 380
@@ -55,9 +54,6 @@ struct OnboardingView: View {
         }
         .onChange(of: host.permissions.screenRecording) { _, granted in if granted { pending.remove(.screen) } }
         .onChange(of: host.voiceReady) { _, ready in if ready { pending.remove(.voice) } }
-        .onChange(of: host.invite?.url, initial: true) { _, url in
-            qr = url.flatMap { QRCode.image(for: $0.absoluteString, size: 360)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
-        }
         .onDisappear {
             DragHelperPanel.shared.dismiss()
             host.cancelInvite()
@@ -79,10 +75,11 @@ struct OnboardingView: View {
                     .padding(.top, 44)
                     .transition(.opacity)
             case .connect:
-                PhoneArt(qr: qr, paired: isConnected)
-                    .frame(height: 368)
-                    .padding(.top, 14)
-                    .transition(.opacity)
+                if isConnected {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 88)).foregroundStyle(Theme.sageDeep)
+                } else {
+                    PairingCodeView()
+                }
             }
         }
     }
@@ -109,7 +106,7 @@ struct OnboardingView: View {
         switch step {
         case .welcome: "C3"
         case .access: "Allow access"
-        case .connect: isConnected ? "Connected" : "Scan with your iPhone"
+        case .connect: isConnected ? "Connected" : "Pair your iPhone"
         }
     }
 
@@ -127,7 +124,7 @@ struct OnboardingView: View {
                 GlassChip(icon: "checkmark", text: "iCloud")
                     .help("iPhones on your Apple ID connect automatically.")
             } else {
-                Text("Use C3 on your iPhone, or the Camera app.").font(Fonts.subtitle).foregroundStyle(Theme.secondaryText)
+                Text("Approve the connection on this Mac.").font(Fonts.subtitle).foregroundStyle(Theme.secondaryText)
             }
         }
     }

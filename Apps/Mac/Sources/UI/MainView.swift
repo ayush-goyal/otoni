@@ -84,19 +84,6 @@ private struct SidebarFooter: View {
 // MARK: - Home: status, pairing, devices
 
 private struct HomePane: View {
-    @State private var browserOrigin = ""
-    @State private var showBrowser = false
-
-    private func browserURL(_ invite: PairingInvite) -> String? {
-        guard let url = URL(string: browserOrigin.trimmingCharacters(in: .whitespacesAndNewlines)),
-              url.scheme == "https", let name = url.host, name.hasSuffix(".ts.net"),
-              url.user == nil, url.password == nil, url.port == 8443,
-              var components = URLComponents(url: invite.url, resolvingAgainstBaseURL: false) else { return nil }
-        components.queryItems = components.queryItems?.filter { ["v", "id", "k", "i", "t"].contains($0.name) }
-        guard let query = components.percentEncodedQuery else { return nil }
-        return "https://\(name):8443/#\(query)"
-    }
-
     @EnvironmentObject var host: HostController
 
     var body: some View {
@@ -137,39 +124,10 @@ private struct HomePane: View {
                 }
             }
 
-            Section("Pair an iPhone") {
-                HStack(alignment: .center, spacing: 20) {
-                    PhoneArt(qr: host.invite.flatMap { QRCode.image(for: $0.url.absoluteString, size: 360)?.cgImage(forProposedRect: nil, context: nil, hints: nil) },
-                             paired: false)
-                        .scaleEffect(0.62)
-                        .frame(width: 150, height: 150)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Scan with C3 on your iPhone").font(.system(size: 14, weight: .semibold))
-                        if CloudDirectory.isEnabled {
-                            Text("iPhones on your iCloud account connect automatically.").font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
-                        }
-                        Button("New Code") { host.createInvite() }.padding(.top, 2)
-                    }
-                    Spacer()
-                }
-            }
-
-            Section("Safari · no iPhone app required") {
-                DisclosureGroup("Pair a browser", isExpanded: $showBrowser) {
-                    Text("Run tools/browser-mac.sh on this Mac with Tailscale connected on both devices.")
-                    Button("Load browser code") {
-                        let file = URL.applicationSupportDirectory.appending(path: "C3/browser-origin")
-                        browserOrigin = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-                        host.createInvite()
-                    }
-                    if let invite = host.invite, let link = browserURL(invite),
-                       let qr = QRCode.image(for: link, size: 480) {
-                        Image(nsImage: qr).interpolation(.none).resizable().frame(width: 230, height: 230)
-                        Text("Scan in Camera, then approve C3 Browser on this Mac.")
-                    } else {
-                        Text("Waiting for the browser helper and pairing code.").foregroundStyle(.secondary)
-                    }
-                }
+            Section("Pair a device") {
+                PairingCodeView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
             }
 
             if !host.pairedDevices.isEmpty || !host.cloudDevices.isEmpty {

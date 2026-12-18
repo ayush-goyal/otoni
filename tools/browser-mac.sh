@@ -16,7 +16,6 @@ if [[ "${1:-}" == "--build" ]]; then
   xcodebuild -project ../C3.xcodeproj -scheme C3Mac -configuration Debug \
     -destination 'platform=macOS' -derivedDataPath "$build" \
     CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= build
-  open "$build/Build/Products/Debug/C3.app"
 fi
 npm ci --ignore-scripts --no-audit --no-fund
 config="$HOME/Library/Application Support/C3"
@@ -33,5 +32,8 @@ trap cleanup EXIT
 sleep 1
 kill -0 "$helper"
 printf '%s' "$C3_BROWSER_ORIGIN" > "$config/browser-origin"
-echo "Open C3 → Home → Pair a browser. Press Control-C here to stop."
+if [[ "${1:-}" == "--build" ]]; then
+  open "$build/Build/Products/Debug/C3.app"
+fi
+echo "Choose Safari in C3 setup or Home → Pair a device. Press Control-C here to stop."
 "$ts" serve --https=8443 http://127.0.0.1:7431

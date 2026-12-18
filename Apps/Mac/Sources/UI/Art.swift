@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import SwiftUI
+import OtoniCore
 
 // MARK: - Loading
 
@@ -106,38 +107,79 @@ struct ArtPlaceholder: View {
     }
 }
 
-// MARK: - Phone with a code on its screen
+// MARK: - Pairing
 
-/// The phone render with the pairing QR (or a check once paired) placed on its screen.
-/// Falls back to a simple drawn phone when the render isn't bundled.
-struct PhoneArt: View {
-    var qr: CGImage?
-    var paired: Bool
+/// Both entry points show exactly one code. Never substitute an app URL for a Safari link.
+struct PairingCodeView: View {
+    @EnvironmentObject private var host: HostController
+    @State private var browser = false
+    @State private var origin: String?
+    @State private var loaded = false
+    @State private var copied = false
+    @State private var qr: CGImage?
 
-    var body: some View {
-        screenContent(side: 196)
-            .padding(18)
-            .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Color.white))
-            .shadow(color: Theme.shadow.opacity(0.22), radius: 24, y: 10)
+    private var link: URL? {
+        guard loaded, let invite = host.invite else { return nil }
+        return browser ? origin.flatMap { invite.browserURL(origin: $0) } : invite.url
     }
 
-    @ViewBuilder
-    private func screenContent(side: CGFloat) -> some View {
-        ZStack {
-            if paired {
-                ArtPlaceholder(symbol: "checkmark", tint: Theme.sageDeep)
-                    .frame(width: side * 0.6, height: side * 0.6)
-            } else if let qr {
-                Image(decorative: qr, scale: 1)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: side, height: side)
-            } else {
-                ProgressView().controlSize(.small)
+    var body: some View {
+        VStack(spacing: 8) {
+            Picker("Open in", selection: $browser) {
+                Text("Safari").tag(true)
+                Text("C3 iPhone app").tag(false)
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(width: 268)
+            if loaded && browser && (origin == nil || (host.invite != nil && link == nil)) {
+                Text("Start tools/browser-mac.sh on this Mac with Tailscale connected on both devices.")
+                    .multilineTextAlignment(.center).frame(width: 300)
+            } else if let link {
+                if let qr {
+                    let side = CGFloat(qr.width * max(1, 224 / qr.width))
+                    Image(decorative: qr, scale: 1).interpolation(.none).resizable()
+                        .frame(width: side, height: side)
+                        .padding(max(18, 4 * side / CGFloat(qr.width)))
+                        .background(Color.white)
+                } else {
+                    Text("Couldn’t draw the code. Try a new one.")
+                }
+                Text(browser ? "Scan with iPhone Camera and open in Safari." : "Scan inside the installed C3 app. For Camera, choose Safari.")
+                    .font(.callout).multilineTextAlignment(.center)
+                HStack {
+                    Button("New code") { host.createInvite() }
+                    if browser {
+                        Button(copied ? "Link copied" : "Copy Safari link") {
+                            let board = NSPasteboard.general
+                            board.clearContents()
+                            copied = board.setString(link.absoluteString, forType: .string)
+                            let change = board.changeCount
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+                                if board.changeCount == change { board.clearContents() }
+                                copied = false
+                            }
+                        }
+                        .help("Private pairing link. Paste into Safari on your own phone.")
+                    }
+                }
+            } else if loaded && host.invite == nil {
+                Button("New pairing code") { host.createInvite() }
+            } else { ProgressView() }
+        }
+        .onChange(of: link, initial: true) { _, value in
+            copied = false
+            qr = value.flatMap { QRCode.image(for: $0.absoluteString) }
+        }
+        .task {
+            let file = URL.applicationSupportDirectory.appending(path: "C3/browser-origin")
+            while !Task.isCancelled {
+                let next = try? String(contentsOf: file, encoding: .utf8)
+                if next != origin {
+                    origin = next
+                    if next != nil { browser = true }
+                }
+                loaded = true
+                try? await Task.sleep(for: .seconds(2))
             }
         }
-        .transition(.opacity)
-        .animation(Theme.fade, value: paired)
-        .animation(Theme.fade, value: qr == nil)
     }
 }
