@@ -18,8 +18,8 @@ C3 is an independent fork by **Marcus Gibson**, based on [Otoni](https://github.
 
 This experimental browser client skips the iOS build. You still need the C3 Mac host. On the Mac, install macOS 26+, Xcode 26+ and Node.js 24+. Install [Tailscale](https://tailscale.com/docs/reference/tailscale-cli/serve) on both devices. Connect both devices to the same tailnet. Reserve HTTPS port 8443 on this Mac for C3.
 
-1. From this checkout on the Mac, run `bash tools/browser-mac.sh --build`. This builds and opens a locally signed Debug host, installs the locked browser dependencies and runs Tailscale Serve in the foreground. If C3 is already running with the latest changes, omit `--build`.
-2. Follow any Tailscale HTTPS setup prompt. Grant C3 screen recording and Accessibility permissions. For voice, set up C3 Microphone and open Skydive on the Mac.
+1. From this checkout on the Mac, run `bash tools/browser-mac.sh --build`. This builds and opens a Debug host, installs the locked browser dependencies and runs Tailscale Serve in the foreground. **For everyday use, run `bash tools/browser-mac.sh` without `--build`** to reuse the existing app.
+2. Follow any Tailscale HTTPS setup prompt. Grant C3 Screen Recording for viewing and Accessibility for clicking and typing. For voice, set up C3 Microphone and open Skydive on the Mac.
 3. In setup or **C3 → Home → Pair a device**, select **Safari**. It’s selected automatically when the helper is detected. Open the displayed HTTPS address in iPhone Safari (include `:8443`), or scan the short address with Camera. Enter the eight digits shown on the Mac, tap **Pair with Mac**, then approve **C3 Browser** on the Mac. Only approve requests you started. This grants control of the Mac.
 4. Choose a display, turn on **Tap to click**, or use **Type** to send reviewed text without Return. **Talk** sends microphone audio to the Mac. **Camera** shows a floating preview on the Mac, visible to anyone or any app able to see its screen. Rotate to landscape for side controls.
 5. Tap **End** and stop the helper with Control-C. Remove old C3 Browser entries in Devices. The browser key lives only in the open page, so refreshing or closing it requires a fresh code.
@@ -31,6 +31,14 @@ The browser uses the existing C3 pairing handshake and encrypted WebSocket messa
 Browser recovery retries up to five times while the page stays open. Camera and microphone stop on backgrounding or connection loss and require a fresh tap. Check the Mac if Skydive’s mute state is unclear. Other apps using the Mac’s default input may hear the audio. The phone camera preview is low-rate, with one frame awaiting acknowledgement at a time.
 
 The browser workflow and camera sharing were inspired by [Pocketdive](https://github.com/Samraaj/Pocketdive) by @akhchandan and @Samraaj. C3 implements these features independently using its own protocol.
+
+### If Mac permissions keep repeating
+
+1. Keep the browser helper running. Use **Show C3 in Finder** to identify the running app. In **System Settings → Privacy & Security**, check that copy under **Screen & System Audio Recording** and **Accessibility**. If an old C3 entry is still enabled but ineffective, remove only that entry and add the current app from Finder.
+2. Return to C3 and click **Check again**. Voice setup is optional. You can view a screen without Accessibility, but clicking and typing require it.
+3. If macOS needs a restart of the app, choose **Quit C3** in its menu bar menu. Closing the window keeps C3 running. From a second terminal in this checkout run `bash tools/browser-mac.sh --reopen`. This opens the exact previous build without rebuilding or starting another helper.
+
+The build helper respects a configured `DEVELOPMENT_TEAM` in `Config/Local.xcconfig`. Otherwise it prefers a single valid Apple Development signing identity. With multiple identities you can supply `C3_SIGN_IDENTITY` explicitly. Without a unique identity the script uses ad hoc signing, so a changed binary can require fresh approval. See [Apple’s explanation of code identity](https://developer.apple.com/forums/thread/739988).
 
 ## What changed in this fork
 

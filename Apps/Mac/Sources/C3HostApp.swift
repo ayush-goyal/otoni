@@ -23,13 +23,13 @@ enum LaunchPlan {
     }()
 
     /// Debug: OTONI_ONBOARDING_STEP=<0-2> starts onboarding at that step (implies OTONI_SHOW_ONBOARDING).
-    /// Otherwise someone who finished setup but lost a permission lands straight on Allow access.
-    static let onboardingStep = Int(env["OTONI_ONBOARDING_STEP"] ?? "") ?? OnboardingStep.access.rawValue // the sign-in screen already welcomes you
+    /// When both grants are already present, skip the permissions page.
+    static let onboardingStep = Int(env["OTONI_ONBOARDING_STEP"] ?? "") ?? (permitted ? OnboardingStep.connect.rawValue : OnboardingStep.access.rawValue)
 
-    /// Onboarding shows on first launch, whenever required permissions are missing,
+    /// Home reports missing permissions after setup. Show onboarding on first launch,
     /// or always with OTONI_SHOW_ONBOARDING=1.
     static let showOnboarding: Bool =
-        env["OTONI_SHOW_ONBOARDING"] != nil || env["OTONI_ONBOARDING_STEP"] != nil || !completed || !permitted || !approved
+        env["OTONI_SHOW_ONBOARDING"] != nil || env["OTONI_ONBOARDING_STEP"] != nil || !completed || !approved
 
     /// Debug: OTONI_SHOW_MAIN=1 also opens the main window.
     static let showMain: Bool = !showOnboarding || env["OTONI_SHOW_MAIN"] != nil

@@ -42,7 +42,7 @@ function hideCamera() {
   share.textContent = 'Camera'
   send({ camera: {} })
 }
-let clicking = false, working = false
+let clicking = false, working = false, canControl = false, streamRequested = false
 const touch = byId('touch'), dialog = byId('keyboard'), draft = byId('draft')
 function setClicking(value) {
   clicking = value
@@ -66,7 +66,7 @@ for (const display of [screen, live]) {
 }
 byId('type').onclick = () => { dialog.returnValue = 'cancel'; dialog.showModal(); draft.focus() }
 dialog.onclose = () => {
-  if (dialog.returnValue === 'send' && draft.value && !working && !controls.disabled && !switchTimer)
+  if (canControl && dialog.returnValue === 'send' && draft.value && !working && !controls.disabled && !switchTimer)
     inputEvent({ text: { _0: draft.value, method:'type', submit:false } })
   draft.value = ''
 }
@@ -78,6 +78,7 @@ function reset() {
   dialog.close('cancel')
   clearTimeout(reconnect)
   controls.disabled = true
+  streamRequested = canControl = false
   mute()
   hideCamera()
   session = null
@@ -175,7 +176,7 @@ displays.onchange = () => {
 function ready() {
   clearTimeout(fallback)
   retries = 0
-  if (controls.disabled) status('Connected')
+  if (controls.disabled) status(canControl ? 'Connected' : 'View only · allow Accessibility on Mac')
   controls.disabled = false
 }
 function useSnapshots() {
@@ -223,9 +224,21 @@ function receive(msg) {
   if (msg.bye) return end(msg.bye.reason || 'Mac ended the session.')
   if (msg.hostInfo) {
     const info = msg.hostInfo._0
-    if (!info.permissions.screenRecording) return end('Grant C3 Screen Recording permission on the Mac, then pair again.')
     if (!info.supportsLiveSwitch || !info.supportsCamera) return end('Update C3 on the Mac.')
     paired = true
+    canControl = info.permissions.accessibility
+    touch.disabled = byId('type').disabled = working || !canControl
+    byId('stop').disabled = !canControl
+    if (!canControl) setClicking(false)
+    if (!info.permissions.screenRecording) {
+      if (streamRequested) return end('Screen access was removed on the Mac.')
+      return status('Paired · waiting for Screen Recording on Mac')
+    }
+    if (streamRequested) {
+      status(canControl ? 'Connected' : 'View only · allow Accessibility on Mac')
+      return
+    }
+    streamRequested = true
     if (!info.displays.some(d => d.id === selected)) selected = info.displays.find(d => d.isMain)?.id
     displays.replaceChildren(...info.displays.map(d => new Option(d.name, d.id, false, d.id === selected)))
     displays.disabled = info.displays.length < 2
@@ -261,10 +274,10 @@ function receive(msg) {
   }
   const event = msg.hostEvent?._0
   if (event?.notice) status(event.notice._0)
-  if (event?.skydive) {
+  if (event?.skydive && streamRequested) {
     const state = event.skydive._0
     working = !!state.status?.startsWith('Working')
-    touch.disabled = byId('type').disabled = working
+    touch.disabled = byId('type').disabled = working || !canControl
     if (working) setClicking(false)
     if (state.status) status(state.status)
     if (!input && state.buttons.includes('Unmute microphone')) status('Skydive mic muted')

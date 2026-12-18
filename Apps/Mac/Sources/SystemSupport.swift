@@ -12,17 +12,25 @@ enum Permissions {
     static var screenRecording: Bool { CGPreflightScreenCaptureAccess() }
     static var accessibility: Bool { AXIsProcessTrusted() }
 
-    static func requestScreenRecording() {
-        if !CGRequestScreenCaptureAccess() {
+    // Ask once per launch, and only on a user click. Subsequent clicks show Settings.
+    @MainActor private static var askedForScreen = false
+
+    @MainActor static func requestScreenRecording() {
+        guard !screenRecording else { return }
+        if !askedForScreen {
+            askedForScreen = true
+            if CGRequestScreenCaptureAccess() { return }
+        }
+        if !screenRecording {
             open("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
         }
     }
 
     static func requestAccessibility() {
-        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        if !AXIsProcessTrustedWithOptions(opts) {
-            open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        }
+        // The drag helper provides the exact running app, including local Xcode builds.
+        // Don't also request the asynchronous AX prompt on top of Settings.
+        guard !accessibility else { return }
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
     }
 
     static var current: HostPermissions { .init(screenRecording: screenRecording, accessibility: accessibility) }

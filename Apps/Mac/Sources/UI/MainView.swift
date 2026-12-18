@@ -113,6 +113,7 @@ private struct HomePane: View {
                                   action: host.requestScreenRecording)
                     PermissionRow(title: "Accessibility", detail: "Let C3 press Skydive's buttons", granted: host.permissions.accessibility,
                                   action: host.requestAccessibility)
+                    PermissionRecovery(host: host)
                 }
             }
 
@@ -221,7 +222,7 @@ private struct SettingsPane: View {
                 }
                 Toggle("Stop Skydive when iPhone disconnects", isOn: $endOnDisconnect)
                 if !host.voiceReady {
-                    LabeledContent("C3 Microphone") { Button("Set Up") { host.setUpVoice() } }
+                    LabeledContent("C3 Microphone") { Button(host.voiceCheck ? "Checking…" : "Set Up") { host.setUpVoice() }.disabled(host.voiceCheck) }
                 }
             }
             Section("Skydive") {

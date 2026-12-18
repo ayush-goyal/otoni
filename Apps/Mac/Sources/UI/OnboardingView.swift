@@ -13,9 +13,6 @@ struct OnboardingView: View {
     @Environment(\.dismissWindow) private var dismissWindow
 
     @State private var step: OnboardingStep
-    /// Permissions the user clicked Allow on that aren't granted yet.
-    @State private var pending: Set<AccessKind> = []
-
     static let size = CGSize(width: 620, height: 640)
     static let stageHeight: CGFloat = 380
 
@@ -42,18 +39,14 @@ struct OnboardingView: View {
         .c3Window()
         .onAppear {
             NSApp.activate()
+            host.refreshPermissions()
             // Skydive's default. The ✦ button on the phone presses whatever this is.
             if host.skydiveShortcut.isEmpty { host.skydiveShortcut = ShortcutDisplay.fallback }
             if step == .connect { host.createInvite() }
         }
         .onChange(of: host.permissions.accessibility) { _, granted in
-            if granted {
-                pending.remove(.control)
-                DragHelperPanel.shared.dismiss()
-            }
+            if granted { DragHelperPanel.shared.dismiss() }
         }
-        .onChange(of: host.permissions.screenRecording) { _, granted in if granted { pending.remove(.screen) } }
-        .onChange(of: host.voiceReady) { _, ready in if ready { pending.remove(.voice) } }
         .onDisappear {
             DragHelperPanel.shared.dismiss()
             host.cancelInvite()
@@ -71,9 +64,12 @@ struct OnboardingView: View {
                     .padding(.top, 34)
                     .transition(.opacity)
             case .access:
-                AccessTiles(host: host, pending: $pending)
-                    .padding(.top, 44)
-                    .transition(.opacity)
+                VStack(spacing: 18) {
+                    AccessTiles(host: host)
+                    PermissionRecovery(host: host)
+                }
+                .padding(.top, 24)
+                .transition(.opacity)
             case .connect:
                 if isConnected {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 88)).foregroundStyle(Theme.sageDeep)
@@ -105,7 +101,7 @@ struct OnboardingView: View {
     private var title: String {
         switch step {
         case .welcome: "C3"
-        case .access: "Allow access"
+        case .access: host.permissions.screenRecording ? "Ready to pair" : "Allow screen access"
         case .connect: isConnected ? "Connected" : "Pair your iPhone"
         }
     }
@@ -116,7 +112,7 @@ struct OnboardingView: View {
         case .welcome:
             Text("Talk to your Mac from anywhere.").font(Fonts.subtitle).foregroundStyle(Theme.secondaryText)
         case .access:
-            Text("So your iPhone can see and use this Mac.").font(Fonts.subtitle).foregroundStyle(Theme.secondaryText)
+            Text("Screen lets you view. Control enables clicks and typing. Voice is optional.").font(Fonts.subtitle).foregroundStyle(Theme.secondaryText)
         case .connect:
             if let device = host.connectedDevice, isConnected {
                 Text(device).font(Fonts.subtitle).foregroundStyle(Theme.secondaryText)
@@ -160,7 +156,7 @@ struct OnboardingView: View {
     // MARK: Navigation
 
     private var canContinue: Bool {
-        step != .access || (host.permissions.screenRecording && host.permissions.accessibility)
+        step != .access || host.permissions.screenRecording
     }
 
     private var primaryTitle: String {
@@ -197,64 +193,48 @@ struct OnboardingView: View {
 
 // MARK: - Access tiles
 
-enum AccessKind: Hashable { case screen, control, voice }
+struct PermissionRecovery: View {
+    @ObservedObject var host: HostController
+    @State private var checked = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if !host.permissions.screenRecording || !host.permissions.accessibility {
+                Text(checked ? "Still missing access? Quit C3 from the menu bar and reopen the same app." :
+                        "Already enabled? Check the running copy of C3 in System Settings.")
+                    .font(.callout).multilineTextAlignment(.center)
+                HStack {
+                    Button("Check again") {
+                        host.refreshPermissions()
+                        checked = true
+                    }
+                    Button("Show C3 in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                    }
+                }
+                .buttonStyle(.bordered)
+            }
+            if let message = host.voiceStatus.message, !host.voiceReady {
+                Text(message).font(.caption).lineLimit(2).help(message)
+            }
+        }
+    }
+}
 
 private struct AccessTiles: View {
     @ObservedObject var host: HostController
-    @Binding var pending: Set<AccessKind>
-    @State private var askedToConfirm = false
-
-    /// Screen Recording is granted but macOS still has to show its one-time "bypass the window picker" prompt.
-    private var confirmingCapture: Bool { host.permissions.screenRecording && !host.screenCaptureConfirmed }
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.l) {
             AccessTile(art: Art.screen, symbol: "rectangle.dashed.badge.record", tint: Theme.blue, label: "Screen",
-                       state: confirmingCapture ? .waiting : state(.screen, done: host.permissions.screenRecording)) {
-                if host.permissions.screenRecording {
-                    host.confirmScreenCapture()
-                } else {
-                    pending.insert(.screen)
-                    host.requestScreenRecording()
-                }
-            }
-            .overlay(alignment: .bottom) {
-                Text("Click Allow on the next prompt")
-                    .font(Fonts.caption)
-                    .foregroundStyle(Theme.secondaryText)
-                    .fixedSize()
-                    .offset(y: 26)
-                    .opacity(confirmingCapture ? 1 : 0)
-                    .animation(Theme.fade, value: confirmingCapture)
-            }
+                       state: host.permissions.screenRecording ? .done : .allow, action: host.requestScreenRecording)
             AccessTile(art: Art.cursor, symbol: "cursorarrow.click.2", tint: Theme.sage,
-                       label: "Control", state: state(.control, done: host.permissions.accessibility)) {
-                pending.insert(.control)
-                host.requestAccessibility()
-                DragHelperPanel.shared.show()
-            }
-            AccessTile(art: Art.mic, symbol: "waveform", tint: Theme.mint,
-                       label: "Voice", state: state(.voice, done: host.voiceReady), optional: true) {
-                pending.insert(.voice)
-                host.setUpVoice()
-            }
+                       label: "Control", state: host.permissions.accessibility ? .done : .allow,
+                       action: host.requestAccessibility)
+            AccessTile(art: Art.mic, symbol: "waveform", tint: Theme.mint, label: "Voice",
+                       state: host.voiceReady ? .done : (host.voiceCheck ? .waiting : .allow),
+                       optional: true, action: host.setUpVoice)
         }
-        .onChange(of: host.permissions.screenRecording, initial: true) { _, granted in
-            // Trigger the follow-up capture prompt right here in onboarding, once.
-            if granted, !host.screenCaptureConfirmed, !askedToConfirm {
-                askedToConfirm = true
-                host.confirmScreenCapture()
-            }
-        }
-        #if DEBUG
-        .onAppear {
-            if ProcessInfo.processInfo.environment["OTONI_DEBUG_DRAG_HELPER"] != nil { DragHelperPanel.shared.show() }
-        }
-        #endif
-    }
-
-    private func state(_ kind: AccessKind, done: Bool) -> AccessTile.Status {
-        done ? .done : pending.contains(kind) ? .waiting : .allow
     }
 }
 
@@ -300,16 +280,11 @@ private struct AccessTile: View {
                 .help("Allowed")
                 .transition(.opacity)
         case .waiting:
-            Button(action: action) {
-                ProgressView().controlSize(.small).frame(width: 40)
-            }
-            .buttonStyle(SecondaryButtonStyle(compact: true))
-            .help("Finish in System Settings. Click to open it again.")
-            .transition(.opacity)
+            Text("Checking…").font(.callout)
         case .allow:
             Group {
                 if optional {
-                    Button("Allow", action: action)
+                    Button("Set up voice", action: action)
                         .buttonStyle(SecondaryButtonStyle(compact: true))
                         .help("Optional: lets your iPhone's voice reach Skydive.")
                 } else {

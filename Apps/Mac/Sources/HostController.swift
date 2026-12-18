@@ -2,7 +2,6 @@ import AppKit
 import Combine
 import Foundation
 import IOKit.pwr_mgt
-import ScreenCaptureKit
 import ServiceManagement
 import OtoniCore
 
@@ -54,7 +53,6 @@ final class HostController: ObservableObject {
         return "On. iPhones signed in to your Apple ID find this Mac automatically."
     }
 
-    var isSetUp: Bool { permissions.screenRecording && permissions.accessibility }
 
     // MARK: Skydive + voice
 
@@ -65,10 +63,11 @@ final class HostController: ObservableObject {
     var skydiveInstalled: Bool { Perf.measure("skydiveInstalled") { SkydiveBridge.isInstalled } }
     let skydive = SkydiveBridge()
     let microphone = VirtualMicrophone()
-    private var voiceCheck = false
+    @Published private(set) var voiceCheck = false
 
     /// Creates "C3 Microphone" once so macOS asks for System Audio Recording, then removes it again.
     func setUpVoice() {
+        guard !voiceCheck, !microphone.status.active else { return }
         voiceCheck = true
         microphone.activate()
     }
@@ -147,9 +146,9 @@ final class HostController: ObservableObject {
                 self.voiceReady = true
                 UserDefaults.standard.set(true, forKey: "voiceVerified")
             }
-            if self.voiceCheck, status.active {
+            if self.voiceCheck {
                 self.voiceCheck = false
-                if self.active == nil { self.microphone.deactivate() }
+                if status.active, self.active == nil { self.microphone.deactivate() }
             }
             self.active?.sendHostEvent(.voice(status))
         }
@@ -172,12 +171,12 @@ final class HostController: ObservableObject {
 
 
         updatePower()
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshPermissions() }
+        }
         timers.append(Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                let now = Perf.measure("Permissions.current") { Permissions.current }
-                if now != self.permissions { self.permissions = now } // don't re-render windows when nothing changed
-            }
+            Task { @MainActor in self?.refreshPermissions() }
         })
         // Addresses change when you switch networks; keep iCloud current. Also keep the pairing QR fresh.
         timers.append(Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -401,30 +400,26 @@ final class HostController: ObservableObject {
         }
     }
 
-    func requestScreenRecording() { Permissions.requestScreenRecording() }
-
-    /// macOS 15+ shows a second prompt ("…bypass the system private window picker…") the first time an app
-    /// captures the screen directly, separate from the Screen Recording permission. Call this right after
-    /// Screen Recording is granted (in onboarding) so that prompt appears there, not later when the phone
-    /// connects. Does one tiny off-screen capture and throws the result away.
-    @Published private(set) var screenCaptureConfirmed = UserDefaults.standard.bool(forKey: "screenCaptureConfirmed")
-
-    func confirmScreenCapture() {
-        guard Permissions.screenRecording else { return }
-        Task {
-            do {
-                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-                guard let display = content.displays.first else { return }
-                let cfg = SCStreamConfiguration()
-                cfg.width = 64
-                cfg.height = 40
-                _ = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: display, excludingWindows: []), configuration: cfg)
-                screenCaptureConfirmed = true
-                UserDefaults.standard.set(true, forKey: "screenCaptureConfirmed")
-            } catch {
-                NSLog("C3: test capture failed: \(error)")
-            }
-        }
+    /// Checking permission must never start a capture or issue a consent prompt.
+    func refreshPermissions() {
+        let now = Perf.measure("Permissions.current") { Permissions.current }
+        guard now != permissions else { return }
+        permissions = now
+        active?.sendMessage(.hostInfo(hostInfo()))
     }
-    func requestAccessibility() { Permissions.requestAccessibility() }
+
+    func requestScreenRecording() {
+        refreshPermissions()
+        guard !permissions.screenRecording else { return }
+        Permissions.requestScreenRecording()
+        refreshPermissions()
+    }
+
+    func requestAccessibility() {
+        refreshPermissions()
+        guard !permissions.accessibility else { return }
+        Permissions.requestAccessibility()
+        refreshPermissions()
+        if !permissions.accessibility { DragHelperPanel.shared.show() }
+    }
 }
