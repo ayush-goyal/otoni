@@ -15,7 +15,7 @@ final class PairingApproval: NSObject {
         // The name comes from the phone: keep it to one short line.
         let name = String(deviceName.components(separatedBy: .newlines).joined(separator: " ").prefix(40))
         alert.messageText = "“\(name)” wants to control this Mac. Allow?"
-        alert.informativeText = "It will see your screen and can click and type. Allow only if you just scanned the pairing code on this Mac."
+        alert.informativeText = "It will see your screen and can click and type. Allow only if you just entered or scanned the pairing code on this Mac."
         alert.alertStyle = .warning
         let allow = alert.addButton(withTitle: "Allow")
         let deny = alert.addButton(withTitle: "Deny")

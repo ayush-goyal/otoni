@@ -35,5 +35,6 @@ printf '%s' "$C3_BROWSER_ORIGIN" > "$config/browser-origin"
 if [[ "${1:-}" == "--build" ]]; then
   open "$build/Build/Products/Debug/C3.app"
 fi
-echo "Choose Safari in C3 setup or Home → Pair a device. Press Control-C here to stop."
+echo "Open $C3_BROWSER_ORIGIN in iPhone Safari. Enter the digits shown in C3 → Safari."
+echo "Leave this running. Press Control-C to stop."
 "$ts" serve --https=8443 http://127.0.0.1:7431

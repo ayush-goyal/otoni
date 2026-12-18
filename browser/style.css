@@ -19,3 +19,8 @@ footer { font-size: 12px; color: #a9bdcc }
 dialog { width: min(85vw, 420px); background: #102231; border: 1px solid #355262; border-radius: 18px }
 dialog::backdrop { background: #0009 }
 textarea { box-sizing: border-box; width: 100%; margin: 14px 0; padding: 12px; border-radius: 10px; font: 16px system-ui }
+[hidden] { display: none !important }
+#pair { height: 100%; box-sizing: border-box; padding: 16px; display: grid; gap: 18px; align-content: center; justify-items: center; text-align: center; overflow: auto }
+#code { width: 10em; max-width: 90%; text-align: center; letter-spacing: .19em; font: 600 24px monospace; padding: 14px 0; border-radius: 12px; border: 1px solid #528b90; background: #102231; color: white }
+#pair button { background: #82f4db; color: #091523; padding-inline: 24px }
+main:has(#pair:not([hidden])) aside { display: none }

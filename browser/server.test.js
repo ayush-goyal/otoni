@@ -1,3 +1,8 @@
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { x25519 } from '@noble/curves/ed25519.js'
+import { device } from './protocol.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -13,7 +18,11 @@ test('loopback helper serves only client assets and forwards text for its exact 
     assert.equal(binary,false)
     ws.send(data.toString())
   }))
-  const server = spawn(process.execPath,['server.js'],{env:{...process.env,C3_BROWSER_ORIGIN:origin}})
+  const home = mkdtempSync(join(tmpdir(), 'c3-test-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const config = join(home, 'Library/Application Support/C3')
+  mkdirSync(config, { recursive: true })
+  const server = spawn(process.execPath,['server.js'],{env:{...process.env,HOME:home,C3_BROWSER_ORIGIN:origin}})
   t.after(() => server.kill())
   await Promise.race([once(server.stdout,'data'),once(server,'exit').then(() => { throw Error('helper exited') })])
   for (const asset of ['/','/phone.js','/audio.js','/style.css','/server.js']) {
@@ -22,6 +31,30 @@ test('loopback helper serves only client assets and forwards text for its exact 
     if (response.ok) assert.equal(response.headers.get('cache-control'),'no-store')
     await response.text()
   }
+  // Exercise the real endpoint with synthetic credentials, without a phone or the user's files.
+  const file = join(config, 'browser-pair.json')
+  const key = Buffer.from(x25519.keygen().publicKey).toString('base64url')
+  const fragment = 'v=2&id=test&k=' + key + '&i=invite&t=' + Buffer.alloc(32, 7).toString('base64url')
+  const issue = (id, expires = Date.now() + 60000) => writeFileSync(file, JSON.stringify({
+    id, code: '00123456', expires, fragment, origin
+  }), { mode: 0o600 })
+  const redeem = (body, site = origin) => fetch('http://127.0.0.1:7431/pair', {
+    method: 'POST', headers: { origin: site, 'content-type':'text/plain' }, body
+  })
+  issue('expired', Date.now() - 1)
+  assert.equal((await redeem('00123456')).status, 410)
+  issue('locked')
+  assert.equal((await redeem('00123456', 'https://other.example.ts.net:8443')).status, 403)
+  for (let i = 1; i <= 5; ++i) assert.equal((await redeem('00000000')).status, i === 5 ? 429 : 401)
+  assert.equal((await redeem('00123456')).status, 410)
+  issue('new')
+  const replies = await Promise.all([redeem('00123456'), redeem('00123456')])
+  assert.deepEqual(replies.map(r => r.status).sort(), [200, 410])
+  const result = replies.find(r => r.ok)
+  assert.equal(result.headers.get('cache-control'), 'no-store')
+  const state = device(new URLSearchParams(await result.text()))()
+  assert.equal(state.hello.hello._0.pairing.inviteId, 'invite')
+  assert.equal(existsSync(file), false)
   const url = 'ws://127.0.0.1:7431/session'
   const wrong = new WebSocket(url, {origin:'https://other.example.ts.net:8443'})
   await once(wrong,'error')

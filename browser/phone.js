@@ -92,12 +92,13 @@ function reset() {
 }
 function end(message) {
   ended = true
+  byId('pair').hidden = true
   send({ bye: {} })
   reset()
   join.hidden = true
   status(message)
 }
-byId('close').onclick = () => end('Ended. Scan a new code to pair.')
+byId('close').onclick = () => end('Ended. Reload to pair again.')
 byId('stop').onclick = () => { mute(); inputEvent({ action: { _0: 'stopAgent' } }) }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { mute(); hideCamera() }
@@ -300,12 +301,12 @@ function connect() {
         lastResponse = Date.now()
         return receive(msg)
       }
-      if (wire.rejected) return end(wire.rejected._0.message || 'Pairing declined. Scan a fresh code.')
+      if (wire.rejected) return end(wire.rejected._0.message || 'Pairing declined. Reload and choose New code on the Mac.')
       const result = state.authenticate(wire.challenge._0)
       lastResponse = Date.now()
       session = result.session
       ws.send(JSON.stringify(result.auth))
-    } catch { end('Session verification failed. Scan a new code.') }
+    } catch { end('Verification failed. Reload and choose New code on the Mac.') }
   }
   ws.onclose = () => {
     clearInterval(heartbeat)
@@ -316,9 +317,37 @@ function connect() {
     else { join.hidden = false; join.textContent = 'Retry' }
   }
 }
+const pair = byId('pair'), code = byId('code')
+join.onclick = connect
 try {
   handshake = device(params)
   status('Ready to pair')
   join.hidden = false
-  join.onclick = connect
-} catch { status('Scan a fresh Safari code from C3 on your Mac.') }
+} catch {
+  status('Select Safari on your Mac')
+  pair.hidden = false
+  controls.hidden = true
+}
+pair.onsubmit = async event => {
+  event.preventDefault()
+  if (ended || code.disabled || !/^[0-9]{8}$/.test(code.value)) return
+  code.disabled = true
+  const body = code.value
+  code.value = ''
+  try {
+    const response = await fetch('/pair', {
+      method: 'POST', headers: { 'Content-Type': 'text/plain' }, body, cache: 'no-store', redirect: 'error'
+    })
+    if (!response.ok) {
+      status(response.status === 401 ? 'Incorrect code. Try again.' : 'Choose New code on the Mac.')
+      return
+    }
+    const fragment = await response.text()
+    if (ended) return
+    handshake = device(new URLSearchParams(fragment))
+    pair.hidden = true
+    controls.hidden = false
+    connect()
+  } catch { status('Check Tailscale and choose New code on the Mac.') }
+  finally { code.disabled = false }
+}

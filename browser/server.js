@@ -1,3 +1,6 @@
+import { pairingHandler } from './pairing.js'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
@@ -14,7 +17,9 @@ const files = new Map([
   ['/phone.js', ['text/javascript', bundle.outputFiles[0].contents]],
   ['/style.css', ['text/css', readFileSync('style.css')]]
 ])
+const pair = pairingHandler(join(homedir(), 'Library/Application Support/C3/browser-pair.json'), origin)
 const server = createServer((req, res) => {
+  if (req.url === '/pair') return pair(req, res)
   const file = files.get(req.url)
   if (!file || req.method !== 'GET') return res.writeHead(404).end()
   res.writeHead(200, {

@@ -117,6 +117,46 @@ struct PairingCodeView: View {
     @State private var loaded = false
     @State private var copied = false
     @State private var qr: CGImage?
+    @State private var grant: BrowserGrant?
+    @State private var grantError = false
+
+    private struct BrowserGrant: Encodable {
+        let id = UUID().uuidString
+        let code = String(format: "%08d", Int.random(in: 0..<100_000_000))
+        let expires = Int64(Date().addingTimeInterval(120).timeIntervalSince1970 * 1000)
+        let origin: String
+        let fragment: String
+    }
+
+    private var grantFile: URL { URL.applicationSupportDirectory.appending(path: "C3/browser-pair.json") }
+
+    private func revoke() {
+        if let grant, let contents = try? Data(contentsOf: grantFile),
+           let record = try? JSONSerialization.jsonObject(with: contents) as? [String: Any] {
+            if record["id"] as? String == grant.id { try? FileManager.default.removeItem(at: grantFile) }
+        }
+        grant = nil
+    }
+
+    private func updateCode(_ url: URL?) {
+        revoke()
+        grantError = false
+        copied = false
+        qr = nil
+        guard let url else { return }
+        guard browser, let fragment = url.fragment, let name = url.host else {
+            qr = QRCode.image(for: url.absoluteString)
+            return
+        }
+        // Camera only needs to recognize a conventional, short HTTPS address.
+        let site = "https://\(name):8443"
+        let next = BrowserGrant(origin: site, fragment: fragment)
+        do {
+            try PrivateFile.write(JSONEncoder().encode(next), to: grantFile.path)
+            grant = next
+            qr = QRCode.image(for: site + "/")
+        } catch { grantError = true }
+    }
 
     private var link: URL? {
         guard loaded, let invite = host.invite else { return nil }
@@ -134,17 +174,30 @@ struct PairingCodeView: View {
                 Text("Start tools/browser-mac.sh on this Mac with Tailscale connected on both devices.")
                     .multilineTextAlignment(.center).frame(width: 300)
             } else if let link {
+                if browser {
+                    if let grant {
+                        Text("Open in iPhone Safari").font(.callout)
+                        Text(grant.origin).font(.system(.body, design: .monospaced))
+                            .textSelection(.enabled).multilineTextAlignment(.center)
+                        Text(grant.code).font(.system(size: 32, weight: .semibold, design: .monospaced))
+                            .tracking(3)
+                        Text("Enter these digits within 2 minutes.").font(.callout)
+                    } else {
+                        Text(grantError ? "Couldn’t create a number. Use Copy Safari link." : "Code used or expired. Choose New code to try again.")
+                            .font(.callout)
+                    }
+                }
                 if let qr {
-                    let side = CGFloat(qr.width * max(1, 224 / qr.width))
+                    let side = CGFloat(qr.width * max(1, (browser ? 128 : 224) / qr.width))
                     Image(decorative: qr, scale: 1).interpolation(.none).resizable()
                         .frame(width: side, height: side)
-                        .padding(max(18, 4 * side / CGFloat(qr.width)))
+                        .padding(max(16, 4 * side / CGFloat(qr.width)))
                         .background(Color.white)
-                } else {
-                    Text("Couldn’t draw the code. Try a new one.")
                 }
-                Text(browser ? "Scan with iPhone Camera and open in Safari." : "Scan inside the installed C3 app. For Camera, choose Safari.")
-                    .font(.callout).multilineTextAlignment(.center)
+                if !browser {
+                    Text("Scan inside the installed C3 app. For Camera, choose Safari.")
+                        .font(.callout).multilineTextAlignment(.center)
+                }
                 HStack {
                     Button("New code") { host.createInvite() }
                     if browser {
@@ -165,10 +218,8 @@ struct PairingCodeView: View {
                 Button("New pairing code") { host.createInvite() }
             } else { ProgressView() }
         }
-        .onChange(of: link, initial: true) { _, value in
-            copied = false
-            qr = value.flatMap { QRCode.image(for: $0.absoluteString) }
-        }
+        .onChange(of: link, initial: true) { _, value in updateCode(value) }
+        .onDisappear { revoke() }
         .task {
             let file = URL.applicationSupportDirectory.appending(path: "C3/browser-origin")
             while !Task.isCancelled {
@@ -176,6 +227,11 @@ struct PairingCodeView: View {
                 if next != origin {
                     origin = next
                     if next != nil { browser = true }
+                }
+                if let grant, Date().timeIntervalSince1970 * 1000 >= Double(grant.expires)
+                    || !FileManager.default.fileExists(atPath: grantFile.path) {
+                    revoke()
+                    qr = nil
                 }
                 loaded = true
                 try? await Task.sleep(for: .seconds(2))

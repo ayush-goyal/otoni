@@ -2,8 +2,13 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>C3 Remote</title><link rel="stylesheet" href="/style.css"><script defer src="/phone.js"></script></head>
-<body><header><strong>C3</strong><span id="status" role="status">Scan the browser QR code on your Mac.</span><button id="close">End</button></header>
-<main><section><video id="live" muted autoplay playsinline hidden></video><img id="screen" alt="Mac display" hidden>
+<body><header><strong>C3</strong><span id="status" role="status">Opening C3…</span><button id="close">End</button></header>
+<main><section>
+<form id="pair" hidden>
+  <label for="code">Enter the 8 digits shown on your Mac</label>
+  <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
+  <button type="submit">Pair with Mac</button>
+</form><video id="live" muted autoplay playsinline hidden></video><img id="screen" alt="Mac display" hidden>
 <video id="camera" muted autoplay playsinline hidden></video></section>
 <aside><button id="join" hidden>Connect</button>
 <fieldset disabled id="controls">
