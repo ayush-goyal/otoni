@@ -418,6 +418,100 @@ struct RemoteKeyboard: View {
     }
 }
 
+/// Keep completion and submission separate so the user can review the suggestion.
+struct FullscreenKeys: View {
+    let active: Bool
+    let send: (InputEvent) -> Void
+    @State private var keys = QuickKeyState()
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(arrows: true)
+            row(arrows: false)
+        }
+        .padding(4)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .disabled(!active)
+        .onChange(of: active) { _, value in if !value { keys = QuickKeyState() } }
+    }
+
+    private func row(arrows: Bool) -> some View {
+        HStack(spacing: 4) {
+            key(.escape)
+            Button {
+                keys.control.toggle()
+                Haptics.tap(.light)
+            } label: {
+                cap("Ctrl", highlighted: keys.control)
+            }
+            .accessibilityLabel("Control")
+            .accessibilityValue(keys.control ? "On for next key" : "Off")
+            .accessibilityHint("Tap again to cancel.")
+            key(.tab)
+            key(.enter)
+            if arrows {
+                key(.left)
+                key(.up)
+                key(.down)
+                key(.right)
+            }
+            Menu {
+                if !arrows {
+                    ForEach([RemoteKey.left, .up, .down, .right], id: \.self) { item in
+                        Button(item.accessibleTitle) { press(item) }
+                    }
+                }
+                Button("Delete") { press(.delete) }
+                Button("Space") { press(.space) }
+                if keys.control {
+                    ForEach(Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), id: \.self) { letter in
+                        Button("Ctrl + " + String(letter)) {
+                            commit(keys.take(.character(String(letter).lowercased())))
+                        }
+                    }
+                } else {
+                    Button("Shift + Tab") { commit(.key(key: .named(.tab), modifiers: [.shift])) }
+                    Button("Shift + Enter") { commit(.key(key: .named(.return), modifiers: [.shift])) }
+                    Button("Ctrl + C") { commit(RemoteKey.interrupt.event) }
+                    Button("Ctrl + L") { commit(RemoteKey.clearScreen.event) }
+                }
+            } label: {
+                cap("•••")
+            }
+            .accessibilityLabel("More keys")
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func key(_ item: RemoteKey) -> some View {
+        Button { press(item) } label: {
+            cap(item == .enter ? "Enter" : item.title, highlighted: item == .enter)
+        }
+        .accessibilityLabel(item == .enter ? "Enter" : item.accessibleTitle)
+    }
+
+    private func cap(_ title: String, highlighted: Bool = false) -> some View {
+        Text(title)
+            .font(.system(size: 15, weight: .semibold, design: .rounded))
+            .padding(.horizontal, 8)
+            .frame(minWidth: 44, minHeight: 44)
+            .foregroundStyle(highlighted ? Color.white : Palette.ink)
+            .background(highlighted ? Palette.sageDeep : Palette.surface, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func press(_ item: RemoteKey) {
+        guard case .key(let name, _) = item.event else { return }
+        commit(keys.take(name))
+    }
+
+    private func commit(_ event: InputEvent) {
+        guard active else { return }
+        send(event)
+        Haptics.tap(.light)
+    }
+}
+
 private extension RemoteKey {
     var title: String {
         switch self {

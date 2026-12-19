@@ -63,3 +63,18 @@ extension RemoteControlsTests {
         XCTAssertEqual(pointer.position, .pointerMove(x: 0, y: 0.9999))
     }
 }
+
+extension RemoteControlsTests {
+    func testCompletionKeysAreIndependentAndControlIsOneShot() {
+        var keys = QuickKeyState()
+        XCTAssertEqual(keys.take(.named(.tab)), RemoteKey.tab.event)
+        XCTAssertEqual(keys.take(.named(.return)), RemoteKey.enter.event)
+        keys.control = true
+        XCTAssertEqual(keys.take(.character("c")), RemoteKey.interrupt.event)
+        XCTAssertFalse(keys.control)
+        XCTAssertEqual(keys.take(.named(.escape)), RemoteKey.escape.event)
+        keys.control = true
+        XCTAssertEqual(keys.take(.named(.tab)), .key(key: .named(.tab), modifiers: [.control]))
+        XCTAssertEqual(keys.take(.named(.return)), RemoteKey.enter.event)
+    }
+}

@@ -52,8 +52,22 @@ struct FullscreenView: View {
                 toolbar
                 Spacer(minLength: 0)
                 if !collapsed || audio.expanded || working || audio.voiceError != nil {
-                    ControlBar(connection: connection, audio: audio, preview: preview, compact: true)
-                        .frame(maxWidth: 560)
+                    let alongside = verticalSizeClass == .compact && !audio.expanded
+                        && audio.voiceError == nil && !working && connection.voice?.available == true
+                    let layout = alongside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 4))
+                    layout {
+                        ControlBar(connection: connection, audio: audio, preview: preview, compact: true)
+                            .frame(maxWidth: alongside ? 178 : 560)
+                        if !collapsed && !working {
+                            FullscreenKeys(active: enabled && !connection.switchingDisplay &&
+                                           connection.hostInfo?.permissions.accessibility != false) { event in
+                                guard enabled, !preview, !connection.switchingDisplay else { return }
+                                connection.send(event)
+                            }
+                            .padding(.horizontal, 6)
+                        }
+                    }
+                    .padding(.bottom, 4)
                 }
             }
         }

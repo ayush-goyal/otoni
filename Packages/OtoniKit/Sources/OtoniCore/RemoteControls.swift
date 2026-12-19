@@ -100,3 +100,14 @@ public enum KeyProfile: String, CaseIterable {
         return (pins + preferred + RemoteKey.allCases).filter { seen.insert($0).inserted }
     }
 }
+
+/// A modifier applies to one atomic key event. Nothing is held down on the Mac.
+public struct QuickKeyState {
+    public var control = false
+    public init() {}
+
+    public mutating func take(_ key: KeyName) -> InputEvent {
+        defer { control = false }
+        return .key(key: key, modifiers: control ? [.control] : [])
+    }
+}
