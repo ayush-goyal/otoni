@@ -1,4 +1,5 @@
-import { base64, device } from './protocol.js'
+import { base64, device, rememberedDevice } from './protocol.js'
+import { trustedDevice } from './trusted.js'
 
 const byId = id => document.getElementById(id)
 const [join, controls, displays, camera, share, mic, live, screen] =
@@ -118,13 +119,16 @@ function reset() {
 }
 function end(message) {
   ended = true
-  byId('pair').hidden = true
+  byId('pair').hidden = byId('saved').hidden = true
   send({ bye: {} })
   reset()
-  join.hidden = true
+  join.hidden = false
+  join.textContent = 'Back to connection'
+  join.onclick = () => location.replace('/')
+  controls.hidden = true
   status(message)
 }
-byId('close').onclick = () => end('Ended. Reload to pair again.')
+byId('close').onclick = () => end('Session ended')
 byId('stop').onclick = () => { mute(); inputEvent({ action: { _0: 'stopAgent' } }) }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { mute(); hideCamera() }
@@ -250,6 +254,16 @@ function receive(msg) {
   if (msg.hostInfo) {
     const info = msg.hostInfo._0
     if (!info.supportsLiveSwitch || !info.supportsCamera) return end('Update C3 on the Mac.')
+    if (!paired && remember.checked && handshake?.credential) {
+      handshake.credential().then(key => trustedDevice('save', key)).then(() => {
+        if (!ended) {
+          byId('savedNotice').textContent = 'Device remembered'
+          setTimeout(() => { byId('savedNotice').textContent = '' }, 4000)
+        }
+      }).catch(() => {
+        if (!ended) byId('savedNotice').textContent = 'Could not save device. Pair again next visit.'
+      })
+    }
     paired = true
     canControl = info.permissions.accessibility
     touch.disabled = byId('type').disabled = working || !canControl
@@ -320,7 +334,7 @@ function connect() {
   if (socket || ended) return
   clearTimeout(reconnect)
   join.hidden = true
-  status(paired ? 'Reconnecting…' : 'Approve C3 Browser on the Mac')
+  status(paired ? 'Reconnecting…' : restored ? 'Connecting…' : 'Approve C3 Browser on the Mac')
   const state = handshake()
   const ws = socket = new WebSocket('wss://' + location.host + '/session')
   let lastResponse = Date.now()
@@ -329,7 +343,7 @@ function connect() {
     if (Date.now() - lastResponse > 20000) return ws.close()
     inputEvent({ ping: { sentAt: Date.now() } })
   }, 5000)
-  ws.onmessage = ({ data }) => {
+  ws.onmessage = async ({ data }) => {
     if (socket !== ws) return
     try {
       if (data === 'ready') return ws.send(JSON.stringify(state.hello))
@@ -340,11 +354,12 @@ function connect() {
         return receive(msg)
       }
       if (wire.rejected) return end(wire.rejected._0.message || 'Pairing declined. Reload and choose New code on the Mac.')
-      const result = state.authenticate(wire.challenge._0)
+      const result = await state.authenticate(wire.challenge._0)
+      if (socket !== ws || ws.readyState !== WebSocket.OPEN) return
       lastResponse = Date.now()
       session = result.session
       ws.send(JSON.stringify(result.auth))
-    } catch { end('Verification failed. Reload and choose New code on the Mac.') }
+    } catch { if (socket === ws) end('Verification failed. Reload and choose New code on the Mac.') }
   }
   ws.onclose = () => {
     clearInterval(heartbeat)
@@ -356,19 +371,65 @@ function connect() {
   }
 }
 const pair = byId('pair'), code = byId('code')
+const remember = byId('remember'), saved = byId('saved')
+let restored = false
 join.onclick = connect
-try {
-  handshake = device(params)
-  status('Ready to pair')
-  join.hidden = false
-} catch {
+function showPairing() {
   status('Select Safari on your Mac')
   pair.hidden = false
   controls.hidden = true
+  try {
+    handshake = device(params)
+    code.hidden = code.disabled = true
+    byId('codeLabel').hidden = true
+    status('Ready to pair')
+  } catch { handshake = null }
 }
+async function openDevice() {
+  controls.hidden = true
+  join.hidden = true
+  try {
+    const key = await trustedDevice('get')
+    if (ended) return
+    if (key) {
+      handshake = rememberedDevice(key)
+      restored = true
+      saved.hidden = false
+      status('Mac remembered')
+      return
+    }
+  } catch {
+    remember.disabled = true
+    byId('savedNotice').textContent = 'Saved access unavailable in this browser'
+  }
+  if (!ended) showPairing()
+}
+byId('resume').onclick = () => {
+  saved.hidden = true
+  controls.hidden = false
+  connect()
+}
+byId('forget').onclick = async () => {
+  if (!window.confirm('Forget this Mac? Connecting again will require approval on the Mac.')) return
+  byId('resume').disabled = true
+  try {
+    await trustedDevice('forget')
+    location.replace('/')
+  } catch {
+    byId('resume').disabled = false
+    status('Could not forget this Mac')
+  }
+}
+openDevice()
 pair.onsubmit = async event => {
   event.preventDefault()
-  if (ended || code.disabled || !/^[0-9]{8}$/.test(code.value)) return
+  if (ended) return
+  if (handshake) {
+    pair.hidden = true
+    controls.hidden = false
+    return connect()
+  }
+  if (code.disabled || !/^[0-9]{8}$/.test(code.value)) return
   code.disabled = true
   const body = code.value
   code.value = ''

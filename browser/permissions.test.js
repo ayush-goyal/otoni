@@ -18,7 +18,7 @@ test('permission changes resume a paired browser without duplicate streams or en
     setTimeout() {}, clearTimeout() {}, clearInterval() {}, sent,
   }
   // Drive the real message handler with decoded messages and a fake transport.
-  const source = readFileSync('phone.js', 'utf8').replace(/^import .*$/m, '')
+  const source = readFileSync('phone.js', 'utf8').replace(/^import .*$/gm, '')
   runInNewContext(source + `
     session = {seal: value => value}
     socket = {readyState: 1, send: value => sent.push(JSON.parse(value)), close() {}}

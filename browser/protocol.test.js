@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHmac, createPublicKey, generateKeyPairSync, diffieHellman, hkdfSync, randomBytes, createDecipheriv } from 'node:crypto'
 import { channel, device } from './protocol.js'
 
-test('Swift-compatible X25519 pairing, challenge, session and reconnect', () => {
+test('Swift-compatible X25519 pairing, challenge, session and reconnect', async () => {
   const host = generateKeyPairSync('x25519')
   const token = randomBytes(32)
   const connect = device(new URLSearchParams({ id: 'mac', i: 'invite', v: '2',
@@ -19,9 +19,9 @@ test('Swift-compatible X25519 pairing, challenge, session and reconnect', () => 
   const salt = Buffer.concat([Buffer.from(hello.nonce, 'base64'),nonce])
   const proof = role => createHmac('sha256',key).update(role).update(salt).digest('base64')
   const challenge = {hostId:'mac',nonce:nonce.toString('base64'),proof:proof('host')}
-  assert.throws(() => attempt.authenticate({...challenge, proof:proof('client')}))
-  assert.throws(() => attempt.authenticate({...challenge, hostId:'other'}))
-  const {session, auth} = attempt.authenticate(challenge)
+  await assert.rejects(attempt.authenticate({...challenge, proof:proof('client')}))
+  await assert.rejects(attempt.authenticate({...challenge, hostId:'other'}))
+  const {session, auth} = await attempt.authenticate(challenge)
   assert.equal(auth.auth._0.proof, proof('client'))
   const box = Buffer.from(session.seal({selectDisplay:{id:7}}).sealed._0.box, 'base64')
   const sessionKey = hkdfSync('sha256',key,salt,'otoni-v1-session',32)
@@ -32,7 +32,22 @@ test('Swift-compatible X25519 pairing, challenge, session and reconnect', () => 
   const next = connect()
   assert.equal(next.hello.hello._0.pairing, undefined)
   assert.notEqual(next.hello.hello._0.nonce,hello.nonce)
-  assert.throws(() => next.authenticate(challenge))
+  await assert.rejects(next.authenticate(challenge))
+  const saved = structuredClone(await connect.credential())
+  assert.equal(saved.proofKey.extractable, false)
+  assert.equal(saved.sessionKey.extractable, false)
+  const { rememberedDevice } = await import('./protocol.js')
+  const restored = rememberedDevice(saved)()
+  const hello2 = restored.hello.hello._0
+  assert.equal(hello2.deviceId, hello.deviceId)
+  assert.equal(hello2.pairing, undefined)
+  await assert.rejects(restored.authenticate(challenge))
+  const salt2 = Buffer.concat([Buffer.from(hello2.nonce,'base64'),nonce])
+  const response = await restored.authenticate({...challenge,
+    proof:createHmac('sha256',key).update('host').update(salt2).digest('base64')})
+  assert.equal(response.auth.auth._0.proof,createHmac('sha256',key).update('client').update(salt2).digest('base64'))
+  const hostSession = channel(new Uint8Array(hkdfSync('sha256',key,salt2,'otoni-v1-session',32)), 'host')
+  assert.deepEqual(hostSession.open(response.session.seal({ping:{}})), {ping:{}})
 })
 
 test('reject replay, reflection and forged sequence without advancing receive state', () => {

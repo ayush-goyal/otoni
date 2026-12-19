@@ -55,3 +55,10 @@ fieldset, section, aside { min-width: 0 }
   .expanded fieldset button { font-size: 13px }
   .expanded #status { font-size: 12px }
 }
+#saved { height: 100%; display: grid; align-content: center; justify-items: center; gap: 16px }
+#resume { background: #82f4db; color: #091523; padding-inline: 22px }
+#pair { gap: 12px; align-content: safe center }
+#pair small { max-width: 34ch; color: #a9bdcc }
+#remember { accent-color: #82f4db; width: 18px; height: 18px; vertical-align: middle }
+#savedNotice { font-size: 13px; text-align: center; color: #82f4db }
+#savedNotice:empty, main:has(#saved:not([hidden])) aside { display: none }

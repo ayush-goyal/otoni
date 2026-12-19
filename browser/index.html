@@ -6,10 +6,16 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <title>C3 Remote</title><link rel="stylesheet" href="/style.css"><script defer src="/phone.js"></script></head>
 <body><header><strong>C3</strong><span id="status" role="status">Opening C3…</span><button id="expand" aria-pressed="false">Full screen</button><button id="close">End</button></header>
-<main><section>
+<div role="status" id="savedNotice"></div><main><section>
+<div id="saved" hidden>
+  <button id="resume">Connect to Mac</button>
+  <button id="forget">Forget this Mac</button>
+</div>
 <form id="pair" hidden>
-  <label for="code">Enter the 8 digits shown on your Mac</label>
+  <label id="codeLabel" for="code">Enter the 8 digits shown on your Mac</label>
   <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
+  <label><input type="checkbox" id="remember"> Remember this device</label>
+  <small>Anyone using this browser could control your Mac. Only save on your own device.</small>
   <button type="submit">Pair with Mac</button>
 </form><video id="live" muted autoplay playsinline hidden></video><img id="screen" alt="Mac display" hidden>
 <video id="camera" muted autoplay playsinline hidden></video></section>

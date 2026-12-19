@@ -40,7 +40,7 @@ export function channel(key, role = 'client') {
   }
 }
 
-// Keep the private key in this tab's memory only. Reconnection uses fresh nonces.
+// The invite and ephemeral private key never go into browser storage.
 export function device(params) {
   const host = params.get('id'), pub = decode(params.get('k')), token = decode(params.get('t'))
   if (!host || !params.get('i') || params.get('v') !== '2' || token.length < 16) throw Error('Invalid invite')
@@ -49,19 +49,40 @@ export function device(params) {
   const key = hkdf(sha256, shared, text('otoni-v1-longterm'), text(host + '|' + id), 32)
   let pairing = { inviteId: params.get('i'), clientPublicKey: base64(pair.publicKey),
     proof: base64(mac(token, pair.publicKey, text(id))) }
+  const connect = handshake(host, id, pairing, (role, salt) => mac(key, text(role), salt),
+    salt => hkdf(sha256, key, salt, text('otoni-v1-session'), 32))
+  connect.credential = async () => ({
+    host, id,
+    proofKey: await crypto.subtle.importKey('raw', key, {name:'HMAC', hash:'SHA-256'}, false, ['sign']),
+    sessionKey: await crypto.subtle.importKey('raw', key, 'HKDF', false, ['deriveBits'])
+  })
+  return connect
+}
+
+export function rememberedDevice({host, id, proofKey, sessionKey}) {
+  if (!host || !id || proofKey?.algorithm.name !== 'HMAC' || sessionKey?.algorithm.name !== 'HKDF' ||
+      proofKey.extractable || sessionKey.extractable) throw Error('Invalid device')
+  return handshake(host, id, undefined,
+    async (role, salt) => new Uint8Array(await crypto.subtle.sign('HMAC', proofKey, concatBytes(text(role), salt))),
+    async salt => new Uint8Array(await crypto.subtle.deriveBits({
+      name:'HKDF', hash:'SHA-256', salt, info:text('otoni-v1-session')
+    }, sessionKey, 256)))
+}
+
+function handshake(host, id, pairing, proof, sessionKey) {
   return () => {
     const nonce = randomBytes(32)
     return {
       hello: { hello: { _0: { protocolVersion: 2, deviceId: id, deviceName: 'C3 Browser',
         nonce: base64(nonce), pairing } } },
-      authenticate(challenge) {
+      async authenticate(challenge) {
         const salt = concatBytes(nonce, decode(challenge.nonce))
-        if (challenge.hostId !== host || !equalBytes(mac(key, text('host'), salt), decode(challenge.proof)))
+        if (challenge.hostId !== host || !equalBytes(await proof('host', salt), decode(challenge.proof)))
           throw Error('Mac verification failed')
         pairing = undefined
         return {
-          auth: { auth: { _0: { proof: base64(mac(key, text('client'), salt)) } } },
-          session: channel(hkdf(sha256, key, salt, text('otoni-v1-session'), 32))
+          auth: { auth: { _0: { proof: base64(await proof('client', salt)) } } },
+          session: channel(await sessionKey(salt))
         }
       }
     }
