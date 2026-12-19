@@ -109,10 +109,14 @@ private struct HomePane: View {
 
             if !host.permissions.screenRecording || !host.permissions.accessibility {
                 Section("Needs your OK") {
-                    PermissionRow(title: "Screen Recording", detail: "Show this Mac on your iPhone", granted: host.permissions.screenRecording,
-                                  action: host.requestScreenRecording)
-                    PermissionRow(title: "Accessibility", detail: "Let C3 press Skydive's buttons", granted: host.permissions.accessibility,
-                                  action: host.requestAccessibility)
+                    if !host.permissions.screenRecording {
+                        PermissionRow(title: "Screen Recording", detail: "Show this Mac on your iPhone",
+                                      action: host.requestScreenRecording)
+                    }
+                    if !host.permissions.accessibility {
+                        PermissionRow(title: "Accessibility", detail: "Optional for viewing. Enables clicks and typing.",
+                                      action: host.requestAccessibility)
+                    }
                     PermissionRecovery(host: host)
                 }
             }
@@ -166,16 +170,11 @@ private struct HomePane: View {
 private struct PermissionRow: View {
     var title: String
     var detail: String
-    var granted: Bool
     var action: () -> Void
 
     var body: some View {
         LabeledContent {
-            if granted {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.sage)
-            } else {
-                Button("Allow…", action: action)
-            }
+            Button("Allow…", action: action)
         } label: {
             Text(title)
             Text(detail)

@@ -4,12 +4,30 @@ import CoreImage.CIFilterBuiltins
 import Foundation
 import IOKit.pwr_mgt
 import SystemConfiguration
+import ScreenCaptureKit
 import OtoniCore
 
 // MARK: - Permissions
 
 enum Permissions {
-    static var screenRecording: Bool { CGPreflightScreenCaptureAccess() }
+    private static let screenCheck = ScreenAccessCheck()
+    static var screenRecording: Bool { screenCheck.allowed(preflight: CGPreflightScreenCaptureAccess()) }
+
+    static func captureFailed() { screenCheck.recordCapture(success: false) }
+
+    // Only called by the local Test screen button. Never retain or forward the image.
+    static func testScreen() async throws {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = content.displays.first else { throw NSError(domain: "C3.NoDisplay", code: 1) }
+        let config = SCStreamConfiguration()
+        config.width = 64
+        config.height = 40
+        config.capturesAudio = false
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        _ = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        screenCheck.recordCapture(success: true)
+    }
+
     static var accessibility: Bool { AXIsProcessTrusted() }
 
     // Ask once per launch, and only on a user click. Subsequent clicks show Settings.
@@ -26,11 +44,18 @@ enum Permissions {
         }
     }
 
-    static func requestAccessibility() {
-        // The drag helper provides the exact running app, including local Xcode builds.
-        // Don't also request the asynchronous AX prompt on top of Settings.
+    @MainActor private static var askedForControl = false
+
+    @MainActor static func requestAccessibility() {
         guard !accessibility else { return }
+        if !askedForControl {
+            askedForControl = true
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+            return  // The system presents its own asynchronous prompt.
+        }
         open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        DragHelperPanel.shared.show()
     }
 
     static var current: HostPermissions { .init(screenRecording: screenRecording, accessibility: accessibility) }

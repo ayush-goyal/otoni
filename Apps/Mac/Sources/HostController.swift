@@ -420,6 +420,34 @@ final class HostController: ObservableObject {
         guard !permissions.accessibility else { return }
         Permissions.requestAccessibility()
         refreshPermissions()
-        if !permissions.accessibility { DragHelperPanel.shared.show() }
+    }
+
+    @Published private(set) var testingScreen = false
+    @Published private(set) var screenTestResult = "Untested"
+
+    func testScreenAccess() async {
+        guard !testingScreen else { return }
+        testingScreen = true
+        defer { testingScreen = false }
+        do {
+            try await Permissions.testScreen()
+            screenTestResult = "Passed"
+        } catch {
+            Permissions.captureFailed()
+            let failure = error as NSError
+            screenTestResult = "\(failure.domain) (\(failure.code))"
+        }
+        refreshPermissions()
+    }
+
+    var permissionReport: String {
+        """
+        \(ProcessInfo.processInfo.operatingSystemVersionString)
+        Bundle: \(Bundle.main.bundleIdentifier ?? "unknown")
+        Screen preflight: \(CGPreflightScreenCaptureAccess())
+        Last screen test: \(screenTestResult)
+        Accessibility: \(Permissions.accessibility)
+        Post events: \(CGPreflightPostEventAccess())
+        """
     }
 }

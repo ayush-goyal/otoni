@@ -40,7 +40,12 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     func start(displayID requested: CGDirectDisplayID?, maxLongEdge: Int, maxFramerate: Int) async throws -> Target {
         let gen = genLock.withLock { generation }
         try Task.checkCancellation()
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content: SCShareableContent
+        do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
+        catch {
+            if !Task.isCancelled { Permissions.captureFailed() }
+            throw error
+        }
         let mainID = CGMainDisplayID()
         guard let display = content.displays.first(where: { $0.displayID == (requested ?? mainID) }) ?? (requested == nil ? content.displays.first : nil) else {
             throw NSError(domain: "C3", code: 1, userInfo: [NSLocalizedDescriptionKey: "No display available to capture"])
@@ -77,7 +82,12 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         do { try await stream.startCapture() }
         catch {
-            genLock.withLock { if self.stream === stream { self.stream = nil } }
+            genLock.withLock {
+                if self.stream === stream {
+                    self.stream = nil
+                    if !Task.isCancelled { Permissions.captureFailed() }
+                }
+            }
             throw error
         }
         // stop() ran while we were starting: don't leave a capture running that nobody will stop.
@@ -124,7 +134,10 @@ final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        if genLock.withLock({ self.stream === stream }) { onStop?(error) }
+        if genLock.withLock({ self.stream === stream }) {
+            Permissions.captureFailed()
+            onStop?(error)
+        }
     }
 
     // MARK: Private

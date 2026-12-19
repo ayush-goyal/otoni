@@ -125,3 +125,23 @@ public struct RelayPacing {
         window = min(maxWindow, max(2, Int(ceil(min(60, baseline * fps / 1000))) + 1))
     }
 }
+
+/// Process-local evidence from an explicit, successful ScreenCaptureKit test.
+/// A subsequent positive preflight restores normal revocation detection.
+public final class ScreenAccessCheck: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tested = false
+
+    public init() {}
+
+    public func allowed(preflight: Bool) -> Bool {
+        lock.withLock {
+            if preflight { tested = false }
+            return preflight || tested
+        }
+    }
+
+    public func recordCapture(success: Bool) {
+        lock.withLock { tested = success }
+    }
+}

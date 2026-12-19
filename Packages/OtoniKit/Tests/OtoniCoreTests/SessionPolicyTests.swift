@@ -75,3 +75,22 @@ extension SessionPolicyTests {
         XCTAssertEqual(legacy.window, 6)
     }
 }
+
+extension SessionPolicyTests {
+    func testScreenTestSurvivesPollingButNotFailureOrRelaunch() {
+        let check = ScreenAccessCheck()
+        XCTAssertFalse(check.allowed(preflight: false))
+        check.recordCapture(success: true)
+        for _ in 0..<5 { XCTAssertTrue(check.allowed(preflight: false)) }
+        XCTAssertFalse(ScreenAccessCheck().allowed(preflight: false))
+        check.recordCapture(success: false)
+        XCTAssertFalse(check.allowed(preflight: false))
+    }
+
+    func testScreenRevocationAfterPreflightCatchesUp() {
+        let check = ScreenAccessCheck()
+        check.recordCapture(success: true)
+        XCTAssertTrue(check.allowed(preflight: true))
+        XCTAssertFalse(check.allowed(preflight: false))
+    }
+}

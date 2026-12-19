@@ -34,9 +34,10 @@ The browser workflow and camera sharing were inspired by [Pocketdive](https://gi
 
 ### If Mac permissions keep repeating
 
-1. Keep the browser helper running. Use **Show C3 in Finder** to identify the running app. In **System Settings → Privacy & Security**, check that copy under **Screen & System Audio Recording** and **Accessibility**. If an old C3 entry is still enabled but ineffective, remove only that entry and add the current app from Finder.
-2. Return to C3 and click **Check again**. Voice setup is optional. You can view a screen without Accessibility, but clicking and typing require it.
-3. If macOS needs a restart of the app, choose **Quit C3** in its menu bar menu. Closing the window keeps C3 running. From a second terminal in this checkout run `bash tools/browser-mac.sh --reopen`. This opens the exact previous build without rebuilding or starting another helper.
+1. Before rebuilding, run `bash tools/browser-mac.sh --diagnose` in a second terminal. This checks the existing Debug build’s signature without starting anything or changing permissions. A matching Finder path alone cannot verify the signature.
+2. In C3, **Check again** shows the running app’s permission results. If screen access is missing, click **Test screen**. This may trigger a macOS prompt. C3 captures and discards one small frame locally. A successful test lets you continue to pairing even if the initial screen check still says false. It lasts only for this launch and clears on capture failure.
+3. For clicks and typing, click **Allow** under Control or Accessibility. macOS may call this **Device Control and Data Access**. Viewing works without it. Voice is optional.
+4. If macOS requests a relaunch, keep the helper running and choose **Quit C3** in its menu bar menu. Use `bash tools/browser-mac.sh --reopen` in a second terminal to open the same build.
 
 The build helper respects a configured `DEVELOPMENT_TEAM` in `Config/Local.xcconfig`. Otherwise it prefers a single valid Apple Development signing identity. With multiple identities you can supply `C3_SIGN_IDENTITY` explicitly. Without a unique identity the script uses ad hoc signing, so a changed binary can require fresh approval. See [Apple’s explanation of code identity](https://developer.apple.com/forums/thread/739988).
 

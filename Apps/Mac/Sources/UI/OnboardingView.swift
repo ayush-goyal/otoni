@@ -195,18 +195,31 @@ struct OnboardingView: View {
 
 struct PermissionRecovery: View {
     @ObservedObject var host: HostController
-    @State private var checked = false
+    @State private var showReport = false
 
     var body: some View {
         VStack(spacing: 6) {
             if !host.permissions.screenRecording || !host.permissions.accessibility {
-                Text(checked ? "Still missing access? Quit C3 from the menu bar and reopen the same app." :
-                        "Already enabled? Check the running copy of C3 in System Settings.")
-                    .font(.callout).multilineTextAlignment(.center)
+                if !host.permissions.screenRecording {
+                    Text("Test screen captures and discards one small frame. macOS may ask for access.")
+                        .font(.caption).multilineTextAlignment(.center)
+                    if host.screenTestResult != "Untested" && !host.testingScreen {
+                        Text("Last screen test: \(host.screenTestResult)").font(.caption)
+                    }
+                }
                 HStack {
+                    if !host.permissions.screenRecording {
+                        Button(host.testingScreen ? "Testing…" : "Test screen") {
+                            Task { await host.testScreenAccess() }
+                        }
+                        .disabled(host.testingScreen)
+                    }
                     Button("Check again") {
                         host.refreshPermissions()
-                        checked = true
+                        showReport = true
+                    }
+                    .popover(isPresented: $showReport) {
+                        Text(host.permissionReport).font(.body.monospaced()).textSelection(.enabled).padding()
                     }
                     Button("Show C3 in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])

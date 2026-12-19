@@ -4,6 +4,29 @@ set -euo pipefail
 cd "$(dirname "$0")/../browser"
 build="$HOME/Library/Developer/Xcode/DerivedData/C3BrowserHost"
 app="$build/Build/Products/Debug/C3.app"
+# Inspect the existing product before rebuilding changes its code identity.
+# Terminal's own privacy permissions say nothing about C3's access.
+if [[ "${1:-}" == "--diagnose" ]]; then
+  [[ -d "$app" ]] || { echo "No C3 browser build found."; exit 1; }
+  echo "macOS $(sw_vers -productVersion)"
+  echo "Running C3 processes: $(pgrep -x C3 | awk 'END { print NR }' || true)"
+  signature=$(codesign -dvvv "$app" 2>&1 || true)
+  printf '%s\n' "$signature" | awk '/^(Identifier|CDHash)=/ { print }'
+  if grep -q '^Signature=adhoc' <<< "$signature"; then
+    echo "Signing: ad hoc (can change on rebuild)"
+  elif grep -q '^Authority=' <<< "$signature"; then
+    echo "Signing: certificate"
+  else
+    echo "Signing: unknown or unsigned"
+  fi
+  if codesign --verify --deep --strict "$app" 2>/dev/null; then
+    echo "Signature verification: passed"
+  else
+    echo "Signature verification: failed"
+    exit 1
+  fi
+  exit 0
+fi
 if [[ "${1:-}" == "--reopen" ]]; then
   [[ -d "$app" ]] || { echo "No C3 browser build found. Run with --build once."; exit 1; }
   exec open "$app"
