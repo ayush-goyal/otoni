@@ -14,6 +14,13 @@ struct FullscreenView: View {
     @AppStorage("pointerSpeed") private var pointerSpeed = 1.0
     @State private var precision = false
     @State private var collapsed = false
+    @State private var typing = false
+    @State private var draft = ""
+    @FocusState private var keyboardFocused: Bool
+
+    private var canType: Bool {
+        enabled && !connection.switchingDisplay && connection.hostInfo?.permissions.accessibility != false
+    }
 
     private var preview: Bool { connection.host.id == "preview" }
     private var working: Bool { connection.skydive?.isWorking == true }
@@ -38,20 +45,41 @@ struct FullscreenView: View {
             ZStack {
                 RemoteScreenView(track: connection.videoTrack, image: connection.glanceImage,
                                  sink: connection.media == .relayed ? connection.videoSink : nil,
-                                 sinkSize: connection.relayedVideoSize, interactive: enabled && !trackpad,
+                                 sinkSize: connection.relayedVideoSize, interactive: enabled && !trackpad && !typing,
                                  pointer: trackpad ? pointer : nil, send: directInput)
                 if preview {
                     FakeDesktop().aspectRatio(1.6, contentMode: .fit).allowsHitTesting(false)
                 }
-                if trackpad && enabled { pad }
+                if trackpad && enabled && !typing { pad }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                toolbar
+                if !typing { toolbar }
                 Spacer(minLength: 0)
-                if !collapsed || audio.expanded || working || audio.voiceError != nil {
+                if typing {
+                    VStack(spacing: 4) {
+                        if draft.utf8.count > 4096 {
+                            Text("Send up to 4 KB at a time.").font(.footnote)
+                        }
+                        HStack(spacing: 4) {
+                            if audio.expanded {
+                                tool("mic.fill", "Stop talking", active: true) { audio.toggle() }
+                            }
+                            MacTextEntry(draft: $draft, focused: $keyboardFocused, send: sendKey,
+                                         closeEntry: { typing = false })
+                                .task {
+                                    await Task.yield()
+                                    if !Task.isCancelled && canType { keyboardFocused = true }
+                                }
+                        }
+                    }
+                    .padding(6)
+                    .frame(maxWidth: 620)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    .padding(6)
+                } else if !collapsed || audio.expanded || working || audio.voiceError != nil {
                     let alongside = verticalSizeClass == .compact && !audio.expanded
                         && audio.voiceError == nil && !working && connection.voice?.available == true
                     let layout = alongside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 4))
@@ -59,11 +87,10 @@ struct FullscreenView: View {
                         ControlBar(connection: connection, audio: audio, preview: preview, compact: true)
                             .frame(maxWidth: alongside ? 178 : 560)
                         if !collapsed && !working {
-                            FullscreenKeys(active: enabled && !connection.switchingDisplay &&
-                                           connection.hostInfo?.permissions.accessibility != false) { event in
-                                guard enabled, !preview, !connection.switchingDisplay else { return }
-                                connection.send(event)
-                            }
+                            FullscreenKeys(active: canType, openKeyboard: {
+                                releaseDrag()
+                                typing = true
+                            }, send: sendKey)
                             .padding(.horizontal, 6)
                         }
                     }
@@ -73,6 +100,12 @@ struct FullscreenView: View {
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
+        .onChange(of: keyboardFocused) { _, focused in
+            if !focused { typing = false }
+        }
+        .onChange(of: canType) { _, allowed in
+            if !allowed { keyboardFocused = false; typing = false }
+        }
         .onChange(of: trackpad) { _, _ in
             releaseDrag()
             Haptics.tap(.light)
@@ -87,6 +120,11 @@ struct FullscreenView: View {
             if exitOnPortrait, UIDevice.current.orientation == .portrait { dismiss() }
         }
         .onChange(of: connection.phase) { _, p in if p != .streaming && !preview { dismiss() } }
+    }
+
+    private func sendKey(_ event: InputEvent) {
+        guard canType, !preview else { return }
+        connection.send(event)
     }
 
     private var toolbar: some View {

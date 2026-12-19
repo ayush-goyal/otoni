@@ -314,27 +314,7 @@ struct RemoteKeyboard: View {
                     Image(systemName: "slider.horizontal.3").frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Shortcut row, \(profile.rawValue)")
-                TextField("Type on Mac", text: $draft)
-                    .focused($focused)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.send)
-                    .onSubmit(typeDraft)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(Palette.surface, in: Capsule())
-                Button("Type", action: typeDraft)
-                    .font(.rounded(.subheadline))
-                    .frame(minWidth: 64, minHeight: 44)
-                    .background(Palette.mint, in: Capsule())
-                    .disabled(!canType)
-                if focused {
-                    Button { focused = false } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Hide keyboard")
-                }
+                MacTextEntry(draft: $draft, focused: $focused, send: send)
             }
             if draft.utf8.count > 4096 {
                 Text("Send up to 4 KB at a time.").font(.footnote)
@@ -408,12 +388,50 @@ struct RemoteKeyboard: View {
         return .handled
     }
 
+}
+
+/// A draft is local until Type or the iPhone Send key is pressed. Neither sends Return.
+struct MacTextEntry: View {
+    @Binding var draft: String
+    var focused: FocusState<Bool>.Binding
+    let send: (InputEvent) -> Void
+    var closeEntry: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("Type on Mac", text: $draft)
+                .focused(focused)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.send)
+                .onSubmit(typeDraft)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(Palette.surface, in: Capsule())
+            Button("Type", action: typeDraft)
+                .font(.rounded(.subheadline))
+                .frame(minWidth: 64, minHeight: 44)
+                .background(Palette.mint, in: Capsule())
+                .disabled(!canType)
+            if closeEntry != nil || focused.wrappedValue {
+                Button { focused.wrappedValue = false; closeEntry?() } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Hide keyboard")
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.ink)
+    }
+
     private var canType: Bool { !draft.isEmpty && draft.utf8.count <= 4096 }
 
     private func typeDraft() {
         guard canType else { return }
         send(.text(draft, method: .type, submit: false))
         draft = ""
+        if let closeEntry { focused.wrappedValue = false; closeEntry() }
         Haptics.tap(.light)
     }
 }
@@ -421,6 +439,7 @@ struct RemoteKeyboard: View {
 /// Keep completion and submission separate so the user can review the suggestion.
 struct FullscreenKeys: View {
     let active: Bool
+    let openKeyboard: () -> Void
     let send: (InputEvent) -> Void
     @State private var keys = QuickKeyState()
 
@@ -437,6 +456,17 @@ struct FullscreenKeys: View {
 
     private func row(arrows: Bool) -> some View {
         HStack(spacing: 4) {
+            Button {
+                keys = QuickKeyState()
+                openKeyboard()
+            } label: {
+                Image(systemName: "keyboard")
+                    .font(.system(size: 18, weight: .medium))
+                    .frame(width: 44, height: 44)
+                    .foregroundStyle(Palette.ink)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .accessibilityLabel("Show iPhone keyboard")
             key(.escape)
             Button {
                 keys.control.toggle()
