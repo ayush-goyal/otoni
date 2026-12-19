@@ -24,3 +24,34 @@ textarea { box-sizing: border-box; width: 100%; margin: 14px 0; padding: 12px; b
 #code { width: 10em; max-width: 90%; text-align: center; letter-spacing: .19em; font: 600 24px monospace; padding: 14px 0; border-radius: 12px; border: 1px solid #528b90; background: #102231; color: white }
 #pair button { background: #82f4db; color: #091523; padding-inline: 24px }
 main:has(#pair:not([hidden])) aside { display: none }
+
+#expand { flex: none; padding: 12px; font-size: 14px }
+#status { min-width: 0; overflow-wrap: anywhere }
+fieldset, section, aside { min-width: 0 }
+@media (max-width: 400px) { header strong { display: none } }
+
+/* Keep the entire Mac frame visible and reserve space for every action. */
+.expanded body {
+  padding: max(4px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right))
+           max(4px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
+  gap: 6px;
+}
+.expanded footer { display: none }
+.expanded main, .expanded header { gap: 6px }
+.expanded section { border-radius: 8px }
+.expanded fieldset { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px }
+.expanded button, .expanded select { min-width: 0; min-height: 44px; padding: 6px 3px; font-size: 14px }
+.expanded #expand, .expanded #close { padding: 6px 10px }
+.expanded select { font-size: 16px }
+@media (orientation: landscape) {
+  .expanded aside { width: 120px; align-self: center; max-height: 100% }
+  .expanded fieldset { grid-template-columns: minmax(0,1fr); gap: 4px }
+}
+@media (orientation: landscape) and (max-height: 379px) {
+  .expanded aside { width: 202px }
+  .expanded fieldset { grid-template-columns: repeat(2,minmax(0,1fr)) }
+}
+@media (max-width: 340px), (orientation: landscape) and (max-height: 379px) {
+  .expanded fieldset button { font-size: 13px }
+  .expanded #status { font-size: 12px }
+}

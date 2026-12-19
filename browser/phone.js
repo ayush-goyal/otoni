@@ -4,6 +4,31 @@ const byId = id => document.getElementById(id)
 const [join, controls, displays, camera, share, mic, live, screen] =
   ['join','controls','displays','camera','share','mic','live','screen'].map(byId)
 const status = message => { byId('status').textContent = message }
+// Fullscreen the document so the controls and Type dialog stay with the stream.
+// Safari can restrict element fullscreen. Keep the same layout in that case.
+const expand = byId('expand')
+const root = document.documentElement
+function setExpanded(active) {
+  root.classList.toggle('expanded', active)
+  expand.setAttribute('aria-pressed', String(active))
+  expand.textContent = active ? 'Exit full screen' : 'Full screen'
+}
+expand.onclick = async () => {
+  if (root.classList.contains('expanded')) {
+    if (document.fullscreenElement) {
+      try { await document.exitFullscreen() } catch { return }
+    }
+    setExpanded(false)
+    return
+  }
+  setExpanded(true)
+  if (document.fullscreenEnabled && root.requestFullscreen) {
+    try { await root.requestFullscreen() } catch { /* Keep the viewport layout. */ }
+  }
+}
+document.addEventListener('fullscreenchange', () => setExpanded(document.fullscreenElement === root))
+if (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone) setExpanded(true)
+
 const params = new URLSearchParams(location.hash.slice(1))
 history.replaceState(null, '', '/')
 let handshake, socket, session, peer, fallback, selected, switchTimer, reconnect

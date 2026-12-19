@@ -12,6 +12,7 @@ const licenses = ['ciphers', 'curves', 'hashes'].map(pkg =>
   readFileSync('node_modules/@noble/' + pkg + '/LICENSE', 'utf8')).join('\n')
 const bundle = await build({ banner: { js: '/*!\n' + licenses + '\n*/' }, entryPoints: ['phone.js'], bundle: true, write: false, minify: true })
 const files = new Map([
+  ['/manifest.webmanifest', ['application/manifest+json', readFileSync('manifest.webmanifest')]],
   ['/audio.js', ['text/javascript', readFileSync('audio.js')]],
   ['/', ['text/html', readFileSync('index.html')]],
   ['/phone.js', ['text/javascript', bundle.outputFiles[0].contents]],
@@ -27,7 +28,7 @@ const server = createServer((req, res) => {
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; media-src blob:; connect-src 'self' wss:; frame-ancestors 'none'; base-uri 'none'"
+    'Content-Security-Policy': "default-src 'none'; manifest-src 'self'; script-src 'self'; style-src 'self'; img-src data:; media-src blob:; connect-src 'self' wss:; frame-ancestors 'none'; base-uri 'none'"
   }).end(file[1])
 })
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 512 * 1024 })

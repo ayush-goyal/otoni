@@ -1,8 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#091523">
+<link rel="manifest" href="/manifest.webmanifest">
 <title>C3 Remote</title><link rel="stylesheet" href="/style.css"><script defer src="/phone.js"></script></head>
-<body><header><strong>C3</strong><span id="status" role="status">Opening C3…</span><button id="close">End</button></header>
+<body><header><strong>C3</strong><span id="status" role="status">Opening C3…</span><button id="expand" aria-pressed="false">Full screen</button><button id="close">End</button></header>
 <main><section>
 <form id="pair" hidden>
   <label for="code">Enter the 8 digits shown on your Mac</label>

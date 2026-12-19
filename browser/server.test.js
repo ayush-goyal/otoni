@@ -29,8 +29,14 @@ test('loopback helper serves only client assets and forwards text for its exact 
     const response = await fetch('http://127.0.0.1:7431'+asset)
     assert.equal(response.status, asset === '/server.js' ? 404 : 200)
     if (response.ok) assert.equal(response.headers.get('cache-control'),'no-store')
+    if (asset === '/') assert.match(response.headers.get('content-security-policy'), /manifest-src 'self'/)
     await response.text()
   }
+  const manifest = await fetch('http://127.0.0.1:7431/manifest.webmanifest')
+  assert.match(manifest.headers.get('content-type'), /application\/manifest\+json/)
+  const app = await manifest.json()
+  assert.equal(app.start_url, '/')
+  assert.equal(app.display, 'standalone')
   // Exercise the real endpoint with synthetic credentials, without a phone or the user's files.
   const file = join(config, 'browser-pair.json')
   const key = Buffer.from(x25519.keygen().publicKey).toString('base64url')
