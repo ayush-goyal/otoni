@@ -56,7 +56,6 @@ struct FullscreenView: View {
             .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                if !typing { toolbar }
                 Spacer(minLength: 0)
                 if typing {
                     VStack(spacing: 4) {
@@ -97,6 +96,11 @@ struct FullscreenView: View {
                     .padding(.bottom, 4)
                 }
             }
+        }
+        // Keep the toolbar in the safe area, independent of the video and key row widths.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            if !typing { toolbar }
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -143,14 +147,31 @@ struct FullscreenView: View {
                 }
                 .layoutPriority(-1)
                 Spacer(minLength: 0)
-                Picker("Pointer mode", selection: $trackpad) {
-                    Text("Tap to click").tag(false)
-                    Text("Trackpad").tag(true)
+                ViewThatFits(in: .horizontal) {
+                    Picker("Pointer mode", selection: $trackpad) {
+                        Text("Tap to click").tag(false)
+                        Text("Trackpad").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 210)
+                    .padding(4)
+                    .background(.regularMaterial, in: Capsule())
+
+                    // Leave room for both edge buttons and precision on narrow displays.
+                    Button { trackpad.toggle() } label: {
+                        Label(trackpad ? "Trackpad" : "Tap", systemImage: trackpad ? "cursorarrow" : "hand.tap")
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .padding(.horizontal, 10)
+                            .frame(height: 44)
+                            .background(.regularMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Pointer mode")
+                    .accessibilityValue(trackpad ? "Trackpad" : "Tap to click")
+                    .accessibilityHint("Double tap to switch modes")
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 230)
-                .padding(4)
-                .background(.regularMaterial, in: Capsule())
                 if trackpad {
                     tool("scope", "Precision mode", active: precision) { precision.toggle() }
                         .accessibilityValue(precision ? "On" : "Off")
@@ -160,8 +181,8 @@ struct FullscreenView: View {
             tool(collapsed ? "slider.horizontal.3" : "chevron.up",
                  collapsed ? "Show controls" : "Hide controls") { collapsed.toggle() }
         }
-        .padding(.horizontal, 6)
-        .padding(.top, 4)
+        .padding(.horizontal, 22)
+        .padding(.top, 16)
     }
 
     private func tool(_ icon: String, _ label: String, active: Bool = false,
