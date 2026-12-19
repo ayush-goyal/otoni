@@ -39,7 +39,21 @@ The browser workflow and camera sharing were inspired by [Pocketdive](https://gi
 3. For clicks and typing, click **Allow** under Control or Accessibility. macOS may call this **Device Control and Data Access**. Viewing works without it. Voice is optional.
 4. If macOS requests a relaunch, keep the helper running and choose **Quit C3** in its menu bar menu. Use `bash tools/browser-mac.sh --reopen` in a second terminal to open the same build.
 
-The build helper respects a configured `DEVELOPMENT_TEAM` in `Config/Local.xcconfig`. Otherwise it prefers a single valid Apple Development signing identity. With multiple identities you can supply `C3_SIGN_IDENTITY` explicitly. Without a unique identity the script uses ad hoc signing, so a changed binary can require fresh approval. See [Apple’s explanation of code identity](https://developer.apple.com/forums/thread/739988).
+The build helper respects a configured `DEVELOPMENT_TEAM` in `Config/Local.xcconfig`. Otherwise it prefers a single valid Apple Development signing identity. With multiple identities you can supply `C3_SIGN_IDENTITY` explicitly. With no identity, a first build uses ad hoc signing. The helper stops before replacing an existing app with another ad hoc build unless you explicitly set `C3_SIGN_IDENTITY=-`. See [Apple’s explanation of code identity](https://developer.apple.com/forums/thread/739988).
+
+### Screen test returns -3801 with the switch on
+
+macOS denied capture to the running process. A verified ad hoc signature can still differ from the one previously granted access. Run `bash tools/browser-mac.sh --diagnose` on the current build. Keep using that binary for recovery, or first create an Apple Development certificate in Xcode’s account settings and rebuild once with it. Check for `Signing: certificate` after that build.
+
+Quit C3 from the menu bar. For the default bundle ID only, the following optional [Apple permission resets](https://developer.apple.com/documentation/xcode/resetting-access-to-protected-resources-in-macos) clear C3’s screen and Accessibility decisions for your user. Skip any permission that already works. Use the running app’s bundle ID if customized.
+
+```bash
+tccutil reset ScreenCapture com.creedants.c3.mac
+tccutil reset Accessibility com.creedants.c3.mac
+bash tools/browser-mac.sh --reopen
+```
+
+Request Screen and Control again inside C3. If macOS requires a relaunch, use `--reopen` again. If the reset fails or capture remains denied, stop and check device management restrictions before changing any more settings.
 
 ## What changed in this fork
 
