@@ -1,56 +1,72 @@
 import SwiftUI
 import OtoniCore
 
-/// Full-screen player, like a video app: black, the Mac's screen edge to edge (letterboxed),
-/// no status bar or home indicator. Controls (close, status, a small voice pill) fade out after 3 s
-/// and come back on tap. Voice and Stop stay available while in use. Touch control works throughout (tap = click, etc.).
-/// Rotating back to portrait exits when it was entered by rotating to landscape.
+/// A single video surface with mutually exclusive direct and indirect input.
 struct FullscreenView: View {
-    @EnvironmentObject var model: AppModel
     @ObservedObject var connection: HostConnection
     @ObservedObject var audio: SessionAudio
+    @Binding var pointer: RemotePointer
+    @Binding var trackpad: Bool
     var exitOnPortrait = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State private var chrome = true
-    @State private var hideTask: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("pointerSpeed") private var pointerSpeed = 1.0
+    @State private var precision = false
+    @State private var collapsed = false
 
     private var preview: Bool { connection.host.id == "preview" }
-    private var status: String { preview ? "Live · 60 fps · 18 ms" : connection.statusText }
+    private var working: Bool { connection.skydive?.isWorking == true }
+    private var enabled: Bool {
+        scenePhase == .active && !working && (preview || connection.phase == .streaming)
+    }
+
+    private var aspect: Double {
+        if let size = connection.relayedVideoSize ?? connection.glanceImage?.size,
+           size.width > 0, size.height > 0 { return Double(size.width / size.height) }
+        if let display = connection.hostInfo?.displays.first(where: { display in
+            connection.selectedDisplay.map { $0 == display.id } ?? display.isMain
+        }), display.heightPoints > 0 {
+            return Double(display.widthPoints) / Double(display.heightPoints)
+        }
+        return 1.6
+    }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-
-            Group {
-                ZStack {
-                    RemoteScreenView(track: connection.videoTrack, image: connection.glanceImage,
-                                     sink: connection.media == .relayed ? connection.videoSink : nil,
-                                     sinkSize: connection.relayedVideoSize, interactive: connection.phase == .streaming && connection.skydive?.isWorking != true,
-                                     send: { connection.send($0) })
-                    if preview {
-                        // DEBUG preview: a stand-in picture over the real (empty) touch surface.
-                        FakeDesktop().aspectRatio(16.0 / 10.0, contentMode: .fit).allowsHitTesting(false)
-                    }
+            ZStack {
+                RemoteScreenView(track: connection.videoTrack, image: connection.glanceImage,
+                                 sink: connection.media == .relayed ? connection.videoSink : nil,
+                                 sinkSize: connection.relayedVideoSize, interactive: enabled && !trackpad,
+                                 pointer: trackpad ? pointer : nil, send: directInput)
+                if preview {
+                    FakeDesktop().aspectRatio(1.6, contentMode: .fit).allowsHitTesting(false)
                 }
+                if trackpad && enabled { pad }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
-            .simultaneousGesture(TapGesture().onEnded { showChrome() })
 
-            if chrome || audio.expanded || connection.skydive?.isWorking == true {
-                controls.transition(.opacity)
+            VStack(spacing: 0) {
+                toolbar
+                Spacer(minLength: 0)
+                if !collapsed || audio.expanded || working || audio.voiceError != nil {
+                    ControlBar(connection: connection, audio: audio, preview: preview, compact: true)
+                        .frame(maxWidth: 560)
+                }
             }
         }
-        .animation(.calm, value: chrome)
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
-        .onAppear(perform: showChrome)
-        .onChange(of: audio.expanded) { _, _ in showChrome() }
-        .onChange(of: audio.voiceError) { _, _ in showChrome() }
-        .onChange(of: connection.skydive?.isWorking) { _, _ in showChrome() }
-        .onDisappear { hideTask?.cancel() }
+        .onChange(of: trackpad) { _, _ in
+            releaseDrag()
+            Haptics.tap(.light)
+        }
+        .onChange(of: enabled) { _, active in if !active { releaseDrag() } }
+        .onDisappear { releaseDrag() }
         .onChange(of: verticalSizeClass) { _, c in
+            releaseDrag()
             if c == .regular, exitOnPortrait { dismiss() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
@@ -59,55 +75,96 @@ struct FullscreenView: View {
         .onChange(of: connection.phase) { _, p in if p != .streaming && !preview { dismiss() } }
     }
 
-    private var controls: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button {
-                    Haptics.tap(.light)
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Palette.sageDeep)
-                        .frame(width: 40, height: 40)
-                        .contentShape(Circle())
+    private var toolbar: some View {
+        HStack(spacing: 6) {
+            if !collapsed {
+                tool("xmark", "Exit full screen") { dismiss() }
+                ViewThatFits(in: .horizontal) {
+                    Text(connection.statusText)
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .background(.regularMaterial, in: Capsule())
+                    Color.clear.frame(width: 0, height: 0)
                 }
-                .buttonStyle(.plain)
-                .creamGlass(in: Circle(), tint: .white, strength: 0.85, interactive: true)
-                .accessibilityLabel("Close")
-
-                Spacer()
-
-                Text(status)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Palette.ink)
-                    .monospacedDigit()
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                    .creamGlass(in: Capsule(), tint: .white, strength: 0.85)
+                .layoutPriority(-1)
+                Spacer(minLength: 0)
+                Picker("Pointer mode", selection: $trackpad) {
+                    Text("Tap to click").tag(false)
+                    Text("Trackpad").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 230)
+                .padding(4)
+                .background(.regularMaterial, in: Capsule())
+                if trackpad {
+                    tool("scope", "Precision mode", active: precision) { precision.toggle() }
+                        .accessibilityValue(precision ? "On" : "Off")
+                }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .opacity(chrome ? 1 : 0)
-            .allowsHitTesting(chrome)
-            .accessibilityHidden(!chrome)
-
             Spacer(minLength: 0)
-                .allowsHitTesting(false)
-
-            ControlBar(connection: connection, audio: audio, preview: preview, compact: true)
-                .frame(maxWidth: 560)
-                .simultaneousGesture(TapGesture().onEnded { showChrome() })
+            tool(collapsed ? "slider.horizontal.3" : "chevron.up",
+                 collapsed ? "Show controls" : "Hide controls") { collapsed.toggle() }
         }
+        .padding(.horizontal, 6)
+        .padding(.top, 4)
     }
 
-    /// Show the controls, then fade them out after 3 s.
-    private func showChrome() {
-        chrome = true
-        hideTask?.cancel()
-        hideTask = Task {
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { chrome = false }
+    private func tool(_ icon: String, _ label: String, active: Bool = false,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(active ? Color.white : Palette.sageDeep)
+                .frame(width: 44, height: 44)
+                .background(active ? Palette.sageDeep : Color.white.opacity(0.9), in: Circle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(label))
+    }
+
+    private var pad: some View {
+        TrackpadSurface(move: { delta, width in
+            guard enabled, trackpad else { return }
+            let speed = precision ? 0.25 : pointerSpeed
+            let movement = pointer.move(dx: Double(delta.x) * speed, dy: Double(delta.y) * speed,
+                                        width: Double(min(width, 400)), aspect: aspect)
+            send(movement)
+        }, scroll: { delta, began in
+            if began { send(pointer.position) }
+            send(.scroll(dx: Double(delta.x) * 2, dy: Double(delta.y) * 2))
+        }, click: { button in
+            pointer.click(button).forEach(send)
+            Haptics.tap(.light)
+        }, drag: { down in
+            guard down else { releaseDrag(); return }
+            guard enabled, trackpad else { return }
+            pointer.setDragging(true).forEach(send)
+            Haptics.tap(.medium)
+        })
+        .accessibilityLabel("Mac trackpad")
+        .accessibilityHint("Slide to move, tap to click, hold to drag. Use two fingers to scroll or right-click.")
+    }
+
+    private func directInput(_ event: InputEvent) {
+        // UIKit may cancel a press while SwiftUI is changing modes.
+        if case .pointerButton(_, false, _, _) = event {
+            if !preview { connection.send(event) }
+            return
+        }
+        guard enabled, !trackpad else { return }
+        if case .pointerMove(let x, let y) = event { pointer.place(x: x, y: y) }
+        if !preview { connection.send(event) }
+    }
+
+    private func send(_ event: InputEvent) {
+        if enabled && trackpad && !preview { connection.send(event) }
+    }
+
+    private func releaseDrag() {
+        let events = pointer.setDragging(false)
+        if !preview { events.forEach { connection.send($0) } }
     }
 }

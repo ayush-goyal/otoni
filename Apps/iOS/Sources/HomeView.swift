@@ -92,6 +92,7 @@ struct SessionHome: View {
     @AppStorage("pointerSpeed") private var pointerSpeed = 1.0
     @State private var precision = false
     @AppStorage("leftHanded") private var leftHanded = false
+    @AppStorage("fullscreenTrackpad") private var fullscreenTrackpad = false
     @State private var fullscreen = false
     /// Full screen was entered by rotating to landscape, so rotating back exits it.
     @State private var byRotation = false
@@ -120,7 +121,7 @@ struct SessionHome: View {
             dock
         }
         .fullScreenCover(isPresented: $fullscreen, onDismiss: { byRotation = false }) {
-            FullscreenView(connection: connection, audio: audio, exitOnPortrait: byRotation)
+            FullscreenView(connection: connection, audio: audio, pointer: $pointer, trackpad: $fullscreenTrackpad, exitOnPortrait: byRotation)
                 .environmentObject(model)
         }
         .pairingLinkAlert(isPresented: $pasteLink, link: $link)
@@ -137,6 +138,7 @@ struct SessionHome: View {
                 pointer = RemotePointer()
             }
             sync()
+            if phase == .streaming && verticalSizeClass == .compact { enterByRotation() }
         }
         .onChange(of: connection.voice) { _, v in
             guard !isPreview else { return }
@@ -219,7 +221,10 @@ struct SessionHome: View {
             releaseDrag()
             Haptics.tap(.light)
         }
-        .onChange(of: fullscreen) { _, open in if open { releaseDrag() } }
+        .onChange(of: fullscreen) { _, open in
+            releaseDrag()
+            if open && mode == .trackpad { fullscreenTrackpad = true }
+        }
         .onChange(of: audio.expanded) { _, live in if live { mode = .voice } }
         .onChange(of: connection.skydive?.isWorking) { _, working in
             if working == true { releaseDrag() }

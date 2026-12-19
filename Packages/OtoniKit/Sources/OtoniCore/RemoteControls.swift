@@ -11,11 +11,17 @@ public struct RemotePointer: Equatable {
 
     public var position: InputEvent { .pointerMove(x: x, y: y) }
 
+    /// Continue from the last direct touch when switching to indirect control.
+    public mutating func place(x: Double, y: Double) {
+        guard x.isFinite, y.isFinite else { return }
+        self.x = min(0.9999, max(0, x))
+        self.y = min(0.9999, max(0, y))
+    }
+
     /// Use the same sensitivity on both axes in display points.
     public mutating func move(dx: Double, dy: Double, width: Double, aspect: Double) -> InputEvent {
         guard width > 0, aspect > 0, dx.isFinite, dy.isFinite else { return position }
-        x = min(0.9999, max(0, x + dx / width))
-        y = min(0.9999, max(0, y + dy * aspect / width))
+        place(x: x + dx / width, y: y + dy * aspect / width)
         return position
     }
 

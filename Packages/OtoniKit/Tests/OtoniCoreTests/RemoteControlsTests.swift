@@ -48,3 +48,18 @@ extension RemoteControlsTests {
         XCTAssertEqual(RemoteKey.interrupt.event, .key(key: .character("c"), modifiers: [.control]))
     }
 }
+
+extension RemoteControlsTests {
+    func testTrackpadContinuesFromDirectTapWithoutClickingOnMove() {
+        var pointer = RemotePointer()
+        pointer.place(x: 0.25, y: 0.75)
+        XCTAssertEqual(pointer.move(dx: 50, dy: -25, width: 400, aspect: 2),
+                       .pointerMove(x: 0.375, y: 0.625))
+        XCTAssertEqual(pointer.click(.left), [pointer.position,
+            .pointerButton(button: .left, down: true, x: 0.375, y: 0.625),
+            .pointerButton(button: .left, down: false, x: 0.375, y: 0.625)])
+        pointer.place(x: -1, y: 1.2)
+        pointer.place(x: .nan, y: 0)
+        XCTAssertEqual(pointer.position, .pointerMove(x: 0, y: 0.9999))
+    }
+}
