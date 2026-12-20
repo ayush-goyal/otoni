@@ -92,7 +92,7 @@ struct SessionHome: View {
     @AppStorage("pointerSpeed") private var pointerSpeed = 1.0
     @State private var precision = false
     @AppStorage("leftHanded") private var leftHanded = false
-    @AppStorage("fullscreenTrackpad") private var fullscreenTrackpad = false
+    @AppStorage("fullscreenTrackpad") private var fullscreenTrackpad = true
     @State private var fullscreen = false
     /// Full screen was entered by rotating to landscape, so rotating back exits it.
     @State private var byRotation = false

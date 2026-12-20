@@ -19,6 +19,9 @@ struct RemoteScreenView: UIViewRepresentable {
     var sinkSize: CGSize? = nil
     var interactive: Bool
     var pointer: RemotePointer? = nil
+    var fill = false
+    var gestures: DesktopGestureBridge? = nil
+    var onDesktopGesture: ((DesktopGesture) -> Void)? = nil
     var zoomRequest = 0
     var zoomTarget: RemotePointer? = nil
     var zoomChanged: ((Bool) -> Void)? = nil
@@ -37,6 +40,9 @@ struct RemoteScreenView: UIViewRepresentable {
         v.setTrack(track)
         v.setImage(track == nil ? image : nil)
         v.setSink(sink, size: sinkSize)
+        gestures?.screen = v
+        v.desktopGesture = onDesktopGesture
+        v.fill = fill
         v.applyZoomRequest(zoomRequest)
     }
 
@@ -76,19 +82,48 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
     private var reportedZoom = false
     private var resizing = false
 
+    var desktopGesture: ((DesktopGesture) -> Void)?
+    var fill = false {
+        didSet {
+            guard fill != oldValue else { return }
+            applySizing()
+        }
+    }
+
+    private var fillScale: CGFloat {
+        guard content.bounds.width > 0, content.bounds.height > 0 else { return 1 }
+        return min(5, max(1, max(bounds.width / content.bounds.width, bounds.height / content.bounds.height)))
+    }
+
+    private func applySizing() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        scroll.setZoomScale(fill ? fillScale : 1, animated: false)
+        centerContent()
+        if let target = zoomTarget { reveal(target, center: true) }
+    }
+
+    func pinch(_ factor: CGFloat) {
+        guard factor.isFinite, factor > 0, let target = zoomTarget else { return }
+        scroll.setZoomScale(min(5, max(1, scroll.zoomScale * factor)), animated: false)
+        reveal(target, center: true)
+    }
+
     func applyZoomRequest(_ request: Int) {
         guard request != lastZoomRequest, let target = zoomTarget else { return }
         lastZoomRequest = request
         layoutIfNeeded()
+        let animate = !UIAccessibility.isReduceMotionEnabled
         if scroll.zoomScale > 1.01 {
-            scroll.setZoomScale(1, animated: false)
-            centerContent()
+            scroll.setZoomScale(1, animated: animate)
         } else {
-            // Fill letterboxing on narrow displays, with enough magnification for text.
-            let fill = max(bounds.width / max(1, content.bounds.width),
-                           bounds.height / max(1, content.bounds.height))
-            scroll.setZoomScale(min(3, max(2, fill)), animated: false)
-            reveal(target, center: true)
+            let scale = min(3, max(2, fillScale))
+            let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
+            let x = CGFloat(target.x) * content.bounds.width - size.width / 2
+            let y = CGFloat(target.y) * content.bounds.height - size.height / 2
+            let rect = CGRect(x: min(max(0, x), max(0, content.bounds.width - size.width)),
+                              y: min(max(0, y), max(0, content.bounds.height - size.height)),
+                              width: size.width, height: size.height)
+            scroll.zoom(to: rect, animated: animate)
         }
     }
 
@@ -168,7 +203,10 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
         let wheel = UIPanGestureRecognizer(target: self, action: #selector(onTwoFingerPan(_:)))
         wheel.allowedScrollTypesMask = .all
         wheel.allowedTouchTypes = []
-        gestures = [tap, twoTap, press, pan, hover, secondary, wheel]
+        let desktops = UIPanGestureRecognizer(target: self, action: #selector(onDesktopPan(_:)))
+        desktops.minimumNumberOfTouches = 3
+        desktops.maximumNumberOfTouches = 3
+        gestures = [tap, twoTap, press, pan, hover, secondary, wheel, desktops]
         for g in gestures {
             g.isEnabled = false
             content.addGestureRecognizer(g)
@@ -228,9 +266,9 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
         sampleLayer.frame = content.bounds
         CATransaction.commit()
         scroll.contentSize = fit
-        scroll.zoomScale = zoom
+        scroll.zoomScale = fill ? fillScale : zoom
         resizing = false
-        centerContent()
+        scrollViewDidZoom(scroll)
         if let target = zoomTarget { reveal(target, center: true) }
     }
 
@@ -279,6 +317,13 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
         let p = g.location(in: content)
         let b = content.bounds
         return (Double(p.x / max(b.width, 1)), Double(p.y / max(b.height, 1)))
+    }
+
+    @objc private func onDesktopPan(_ g: UIPanGestureRecognizer) {
+        let delta = g.translation(in: self)
+        if g.state == .ended, let command = DesktopGesture.resolve(dx: delta.x, dy: delta.y) {
+            desktopGesture?(command)
+        }
     }
 
     @objc private func onHover(_ g: UIHoverGestureRecognizer) {
@@ -338,6 +383,11 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
 
 // MARK: - Indirect trackpad
 
+@MainActor
+final class DesktopGestureBridge {
+    weak var screen: RemoteScreenUIView?
+}
+
 /// Separate from the screen's pinch/zoom recognizers. Report incremental deltas
 /// so lifting a finger and starting a new stroke never resets the pointer.
 struct TrackpadSurface: UIViewRepresentable {
@@ -345,6 +395,8 @@ struct TrackpadSurface: UIViewRepresentable {
     var scroll: (CGPoint, Bool) -> Void
     var click: (MouseButton) -> Void
     var drag: (Bool) -> Void
+    var desktopGesture: ((DesktopGesture) -> Void)? = nil
+    var pinch: ((CGFloat) -> Void)? = nil
 
     func makeUIView(context: Context) -> Pad {
         let view = Pad(frame: .zero)
@@ -354,7 +406,7 @@ struct TrackpadSurface: UIViewRepresentable {
 
     func updateUIView(_ view: Pad, context: Context) { view.input = self }
 
-    final class Pad: UIView {
+    final class Pad: UIView, UIGestureRecognizerDelegate {
         var input: TrackpadSurface?
         private var previous = CGPoint.zero
         private var scrolling = false
@@ -374,9 +426,41 @@ struct TrackpadSurface: UIViewRepresentable {
             addGestureRecognizer(right)
             addGestureRecognizer(pan)
             addGestureRecognizer(hold)
+            let desktop = UIPanGestureRecognizer(target: self, action: #selector(onDesktopPan(_:)))
+            desktop.minimumNumberOfTouches = 3
+            desktop.maximumNumberOfTouches = 3
+            addGestureRecognizer(desktop)
+            let zoom = UIPinchGestureRecognizer(target: self, action: #selector(onPinch(_:)))
+            zoom.delegate = self
+            addGestureRecognizer(zoom)
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        private var pinching = false
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            input?.pinch != nil
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && (other as? UIPanGestureRecognizer)?.maximumNumberOfTouches == 2
+        }
+
+        @objc private func onPinch(_ g: UIPinchGestureRecognizer) {
+            if g.state == .began { pinching = false }
+            if g.state == .ended || g.state == .cancelled { pinching = false; return }
+            guard g.state == .changed, pinching || abs(g.scale - 1) > 0.07 else { return }
+            pinching = true
+            input?.pinch?(g.scale)
+            g.scale = 1
+        }
+
+        @objc private func onDesktopPan(_ g: UIPanGestureRecognizer) {
+            let delta = g.translation(in: self)
+            if g.state == .ended, let command = DesktopGesture.resolve(dx: delta.x, dy: delta.y) {
+                input?.desktopGesture?(command)
+            }
+        }
 
         @objc private func click(_ g: UITapGestureRecognizer) {
             input?.click(g.numberOfTouchesRequired == 2 ? .right : .left)
@@ -387,6 +471,7 @@ struct TrackpadSurface: UIViewRepresentable {
             let delta = g.translation(in: self)
             g.setTranslation(.zero, in: self)
             if g.state == .began { scrolling = false }
+            if pinching { scrolling = true; return }
             if g.numberOfTouches == 2 {
                 input?.scroll(delta, !scrolling)
                 scrolling = true

@@ -18,11 +18,13 @@ struct FullscreenView: View {
         return CGRect(x: 0, y: availableSize.height - flatHeight, width: availableSize.width, height: 0)
     }
     @State private var division: CGRect?
+    @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("pointerSpeed") private var pointerSpeed = 1.0
     @AppStorage("laptopLayout") private var layout = LaptopLayout.right
+    @State private var gestureBridge = DesktopGestureBridge()
     @State private var zoomRequest = 0
     @State private var zoomed = false
     @State private var padOnly = false
@@ -64,6 +66,7 @@ struct FullscreenView: View {
                                  sink: connection.media == .relayed ? connection.videoSink : nil,
                                  sinkSize: connection.relayedVideoSize, interactive: enabled && (!trackpad || deckPad) && !typing && !pointer.dragging,
                                  pointer: trackpad || deckPad ? pointer : nil,
+                                 fill: fill && split == nil, gestures: gestureBridge, onDesktopGesture: desktopGesture,
                                  zoomRequest: zoomRequest, zoomTarget: pointer,
                                  zoomChanged: { zoomed = $0 }, send: directInput)
                 if preview {
@@ -80,6 +83,7 @@ struct FullscreenView: View {
                 if let division = split {
                     laptopDeck
                         .padding(.top, division.maxY + 4)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
                     Spacer(minLength: 0)
                     if typing {
@@ -103,36 +107,15 @@ struct FullscreenView: View {
                         .frame(maxWidth: 620)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
                         .padding(6)
-                    } else if !collapsed || audio.expanded || working || audio.voiceError != nil {
-                        let alongside = verticalSizeClass == .compact && !audio.expanded
-                            && audio.voiceError == nil && !working && connection.voice?.available == true
-                        let layout = alongside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 4))
-                        layout {
-                            ControlBar(connection: connection, audio: audio, preview: preview, compact: true)
-                                .frame(maxWidth: alongside ? 178 : 560)
-                            if !collapsed && !working {
-                                FullscreenKeys(active: canType, openKeyboard: {
-                                    releaseDrag()
-                                    if preferLaptopKeyboard && flatHeight != nil {
-                                        padOnly = false
-                                        flatKeyboard = true
-                                    } else {
-                                        typing = true
-                                    }
-                                }, send: sendKey)
-                                .padding(.horizontal, 6)
-                            }
-                        }
-                        .padding(.bottom, 4)
+                    } else {
+                        dock
                     }
                 }
             }
         }
-        // Keep the toolbar in the safe area, independent of the video and key row widths.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        .overlay(alignment: .top) {
-            if !typing && split == nil { toolbar }
-        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: flatKeyboard)
+        .onChange(of: canType) { _, allowed in if !allowed { dockControl = false } }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
             availableSize = size
         }
@@ -151,6 +134,7 @@ struct FullscreenView: View {
         .onChange(of: keyboardFocused) { _, focused in
             if !focused { typing = false }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: flatKeyboard)
         .onChange(of: canType) { _, allowed in
             if !allowed { keyboardFocused = false; typing = false }
         }
@@ -289,66 +273,212 @@ struct FullscreenView: View {
         connection.send(event)
     }
 
-    private var toolbar: some View {
-        HStack(spacing: 6) {
-            if !collapsed {
-                tool("xmark", "Exit full screen") { dismiss() }
-                ViewThatFits(in: .horizontal) {
-                    Text(connection.statusText)
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .padding(.horizontal, 12)
-                        .frame(height: 32)
-                        .background(.regularMaterial, in: Capsule())
-                    Color.clear.frame(width: 0, height: 0)
-                }
-                .layoutPriority(-1)
-                Spacer(minLength: 0)
-                ViewThatFits(in: .horizontal) {
-                    Picker("Pointer mode", selection: $trackpad) {
-                        Text("Tap to click").tag(false)
-                        Text("Trackpad").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 210)
-                    .padding(4)
-                    .background(.regularMaterial, in: Capsule())
+    @AppStorage("fullscreenDockKeys") private var dockKeys = "escape,tab,enter"
+    @AppStorage("fullscreenFill") private var fill = false
+    @State private var showingKeys = false
+    @State private var dockControl = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-                    // Leave room for both edge buttons and precision on narrow displays.
-                    Button { trackpad.toggle() } label: {
-                        Label(trackpad ? "Trackpad" : "Tap", systemImage: trackpad ? "cursorarrow" : "hand.tap")
-                            .font(.system(size: 14, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .padding(.horizontal, 10)
-                            .frame(height: 44)
-                            .background(.regularMaterial, in: Capsule())
+    private func openKeyboard() {
+        guard canType else { return }
+        releaseDrag()
+        dockControl = false
+        if division != nil { padOnly = false }
+        else if preferLaptopKeyboard && flatHeight != nil {
+            padOnly = false
+            flatKeyboard = true
+        } else { typing = true }
+    }
+
+    private func desktopGesture(_ gesture: DesktopGesture) {
+        guard canType, !pointer.dragging else { return }
+        if let shortcut = gesture.shortcut { sendKey(shortcut) }
+        else { openKeyboard() }
+        Haptics.tap(.light)
+    }
+
+    private var dock: some View {
+        VStack(spacing: 5) {
+            if let error = audio.voiceError {
+                Text(error).font(.caption).multilineTextAlignment(.center)
+                    .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+            HStack(spacing: 0) {
+                if !collapsed {
+                    if availableSize.width > 500 {
+                        dockButton("xmark", "Exit full screen") { dismiss() }
+                        divider
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Pointer mode")
-                    .accessibilityValue(trackpad ? "Trackpad" : "Tap to click")
-                    .accessibilityHint("Double tap to switch modes")
-                }
-                if flatHeight != nil {
-                    tool("cursorarrow.motionlines", "Show large trackpad") {
-                        releaseDrag()
-                        padOnly = true
-                        flatKeyboard = true
+                    dockButton(trackpad ? "cursorarrow.motionlines" : "hand.tap", trackpad ? "Switch to direct taps" : "Use trackpad", active: trackpad) {
+                        trackpad.toggle()
+                    }
+                    dockButton(zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", zoomed ? "Fit desktop" : "Zoom at pointer", active: zoomed) {
+                        if fill && zoomed { fill = false } else { zoomRequest &+= 1 }
+                    }
+                    if !working {
+                        dockButton("keyboard", "Show keyboard", action: openKeyboard).disabled(!canType)
+                        if flatHeight != nil {
+                            dockButton("rectangle.and.hand.point.up.left", "Large trackpad") {
+                                releaseDrag()
+                                padOnly = true
+                                flatKeyboard = true
+                            }
+                        }
+                        divider
+                        if availableSize.width > 500 {
+                            Button("Ctrl") { dockControl.toggle() }
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(width: 44, height: 44)
+                                .background(dockControl ? Palette.mint : Color.clear, in: Circle())
+                                .foregroundStyle(dockControl ? Color.black : .white)
+                                .disabled(!canType)
+                        }
+                        let keys = DockShortcuts.keys(dockKeys)
+                        if !keys.isEmpty {
+                            let room = max(44, availableSize.width - (availableSize.width > 500 ? 400 : 243))
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 0) {
+                                    ForEach(keys, id: \.self) { item in
+                                        Button {
+                                            sendShortcut(item)
+                                        } label: {
+                                            Text(item == .enter ? "↵" : item.title)
+                                                .font(.system(size: item == .enter ? 22 : 14, weight: .semibold))
+                                                .lineLimit(1).minimumScaleFactor(0.65)
+                                                .frame(width: 44, height: 44)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .accessibilityLabel(item.accessibleTitle)
+                                    }
+                                }
+                            }
+                            .frame(width: min(room, CGFloat(keys.count) * 44), height: 44)
+                            .disabled(!canType)
+                        }
                     }
                 }
-                zoomTool
-                if trackpad {
-                    tool("scope", "Precision mode", active: precision) { precision.toggle() }
-                        .accessibilityValue(precision ? "On" : "Off")
+                if working {
+                    dockButton("stop.fill", "Stop task", active: true) { connection.send(.action(.stopAgent)) }
+                }
+                if audio.expanded || (!collapsed && connection.voice?.available == true) {
+                    dockButton(audio.expanded ? "mic.fill" : "mic", audio.expanded ? "Mute" : "Talk", active: audio.expanded) {
+                        if audio.permissionDenied && !audio.expanded, let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        } else { audio.toggle() }
+                    }
+                }
+                if collapsed {
+                    dockButton("chevron.up", "Show dock") { collapsed = false }
+                } else {
+                    dockMenu
                 }
             }
-            Spacer(minLength: 0)
-            tool(collapsed ? "slider.horizontal.3" : "chevron.up",
-                 collapsed ? "Show controls" : "Hide controls") { collapsed.toggle() }
+            .font(.system(size: 17, weight: .medium))
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .padding(5)
+            .glassEffect(.regular.tint(.black.opacity(0.48)), in: .capsule)
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+            .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                let d = value.translation
+                guard abs(d.height) > abs(d.width) * 1.5 else { return }
+                if d.height < -32 {
+                    if collapsed { collapsed = false } else { openKeyboard() }
+                } else if d.height > 30 { collapsed = true }
+            })
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 16)
+        .padding(.bottom, 10)
+        .environment(\.colorScheme, .dark)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: collapsed)
+        .sheet(isPresented: $showingKeys) {
+            NavigationStack {
+                List {
+                    Section("Tap to pin or remove") {
+                        ForEach(RemoteKey.allCases, id: \.self) { key in
+                            Button {
+                                dockKeys = DockShortcuts.toggle(key, in: dockKeys)
+                            } label: {
+                                HStack {
+                                    Text(key.title).monospaced().frame(width: 68)
+                                    Text(key.accessibleTitle)
+                                    Spacer()
+                                    if DockShortcuts.keys(dockKeys).contains(key) { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    }
+                    Button("Restore default shortcuts") { dockKeys = "escape,tab,enter" }
+                }
+                .navigationTitle("Dock shortcuts")
+                .toolbar { Button("Done") { showingKeys = false } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 21).padding(.horizontal, 3)
+    }
+
+    private func dockButton(_ icon: String, _ label: String, active: Bool = false,
+                            action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tap(.light)
+            action()
+        } label: {
+            Image(systemName: icon)
+                .foregroundStyle(active ? Color.black : .white)
+                .frame(width: 44, height: 44)
+                .background(active ? Palette.mint : Color.clear, in: Circle())
+                .contentShape(Circle())
+        }
+        .accessibilityLabel(Text(label))
+    }
+
+    private func sendShortcut(_ item: RemoteKey) {
+        guard canType else { return }
+        if dockControl, case .key(let key, let mods) = item.event, mods.isEmpty {
+            sendKey(.key(key: key, modifiers: [.control]))
+        } else { sendKey(item.event) }
+        dockControl = false
+        Haptics.tap(.light)
+    }
+
+    private var dockMenu: some View {
+        Menu {
+            Text(connection.statusText)
+            Toggle("Fill screen", isOn: $fill)
+            Toggle("Precision pointer", isOn: $precision)
+            if flatHeight != nil {
+                Button("iPhone keyboard", systemImage: "iphone") { releaseDrag(); typing = true }
+                    .disabled(!canType)
+            }
+            if let info = connection.hostInfo, info.supportsDisplaySelection == true, info.displays.count > 1 {
+                Menu("Display", systemImage: "display") {
+                    ForEach(info.displays) { display in
+                        Button(display.name) { connection.selectDisplay(display) }
+                    }
+                }
+            }
+            Section {
+                Button("Previous desktop", systemImage: "arrow.left") { desktopGesture(.previous) }
+                Button("Next desktop", systemImage: "arrow.right") { desktopGesture(.next) }
+                Toggle("Control for next key", isOn: $dockControl)
+                Menu("More keys", systemImage: "keyboard") {
+                    Button("Shift + Tab") { sendKey(.key(key: .named(.tab), modifiers: [.shift])) }
+                    Button("Shift + Enter") { sendKey(.key(key: .named(.return), modifiers: [.shift])) }
+                    ForEach(RemoteKey.allCases, id: \.self) { key in
+                        Button(key.accessibleTitle) { sendShortcut(key) }
+                    }
+                }
+            }.disabled(!canType)
+            Button("Customize dock", systemImage: "slider.horizontal.3") { showingKeys = true }
+            Button("Hide dock", systemImage: "chevron.down") { collapsed = true }
+            Button("Exit full screen", systemImage: "xmark") { dismiss() }
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Circle())
+        }
+        .accessibilityLabel("Remote options")
     }
 
     private func tool(_ icon: String, _ label: String, active: Bool = false,
@@ -382,6 +512,8 @@ struct FullscreenView: View {
             guard padEnabled else { return }
             pointer.setDragging(true).forEach(send)
             Haptics.tap(.medium)
+        }, desktopGesture: desktopGesture, pinch: { factor in
+            gestureBridge.screen?.pinch(factor)
         })
         .accessibilityLabel("Mac trackpad")
         .accessibilityHint("Slide to move, tap to click, hold to drag. Use two fingers to scroll or right-click.")

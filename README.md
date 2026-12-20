@@ -75,6 +75,10 @@ On the unfolded Duo, tap **Keys** or the fullscreen keyboard icon to open the la
 
 **Swipe typing** works across the laptop keyboard layouts. Slide through the letters of an English word and lift to type it on the Mac. Consecutive swipes insert a space between words. Tap Shift first to capitalize. Tap individual keys for code, names, acronyms and words outside the [offline dictionary](docs/SWIPE-WORDS.md). Turn swipe typing off in the sliders menu.
 
+In fullscreen, swipe up on the floating dock to open the keyboard or down to collapse the dock. Use **… → Customize dock** to choose pinned keys. Switch to trackpad mode to move the pointer anywhere on the video. Scroll with two fingers or pinch to zoom. Swipe up with three fingers for the keyboard. Swipe left or right with three fingers to switch Mac desktops using macOS Control–Arrow shortcuts.
+
+Choose **… → Fill screen** to crop the desktop to the phone without changing the Mac’s resolution. Turn it off to fit the entire desktop. The folded keyboard keeps the video above the hinge.
+
 In fullscreen or laptop mode, tap the magnifier to zoom around the last tap or pointer position. Move the trackpad pointer toward an edge to pan. Tap the magnifier again to fit the entire desktop. In direct touch mode you can also pinch and pan.
 
 Connect to your Mac and choose **Trackpad** or **Keys** below the screen. The Mac needs Accessibility permission. These controls work with the existing Mac host and relay.

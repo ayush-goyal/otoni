@@ -166,3 +166,35 @@ public enum FlatKeyboard {
         return min(330, max(236, size.height * 0.46))
     }
 }
+
+public enum DesktopGesture: Equatable {
+    case previous, next, keyboard
+
+    public static func resolve(dx: CGFloat, dy: CGFloat) -> Self? {
+        if abs(dx) >= 55 && abs(dx) > abs(dy) * 1.5 { return dx < 0 ? .next : .previous }
+        if dy <= -50 && abs(dy) > abs(dx) * 1.5 { return .keyboard }
+        return nil
+    }
+
+    public var shortcut: InputEvent? {
+        switch self {
+        case .previous: .key(key: .named(.left), modifiers: [.control])
+        case .next: .key(key: .named(.right), modifiers: [.control])
+        case .keyboard: nil
+        }
+    }
+}
+
+public enum DockShortcuts {
+    public static func keys(_ value: String) -> [RemoteKey] {
+        var seen = Set<RemoteKey>()
+        return value.split(separator: ",").compactMap { RemoteKey(rawValue: String($0)) }
+            .filter { seen.insert($0).inserted }
+    }
+
+    public static func toggle(_ key: RemoteKey, in value: String) -> String {
+        let current = keys(value)
+        let updated = current.contains(key) ? current.filter { $0 != key } : [key] + current
+        return updated.map(\.rawValue).joined(separator: ",")
+    }
+}

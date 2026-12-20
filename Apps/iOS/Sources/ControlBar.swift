@@ -542,7 +542,7 @@ struct FullscreenKeys: View {
     }
 }
 
-private extension RemoteKey {
+extension RemoteKey {
     var title: String {
         switch self {
         case .escape: "Esc"

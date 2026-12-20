@@ -151,3 +151,19 @@ extension RemoteControlsTests {
         }
     }
 }
+
+extension RemoteControlsTests {
+    func testDesktopSwipeIntent() {
+        XCTAssertEqual(DesktopGesture.resolve(dx: -90, dy: 12)?.shortcut, .key(key: .named(.right), modifiers: [.control]))
+        XCTAssertEqual(DesktopGesture.resolve(dx: 80, dy: 0)?.shortcut, .key(key: .named(.left), modifiers: [.control]))
+        XCTAssertEqual(DesktopGesture.resolve(dx: 0, dy: -80), .keyboard)
+        XCTAssertNil(DesktopGesture.resolve(dx: 70, dy: 65))
+        XCTAssertNil(DesktopGesture.resolve(dx: 8, dy: -6))
+    }
+
+    func testDockCustomization() {
+        let new = DockShortcuts.toggle(.paste, in: "tab,enter,enter,invalid")
+        XCTAssertEqual(DockShortcuts.keys(new), [.paste, .tab, .enter])
+        XCTAssertEqual(DockShortcuts.toggle(.paste, in: new), "tab,enter")
+    }
+}
