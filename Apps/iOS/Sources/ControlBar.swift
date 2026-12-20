@@ -626,7 +626,65 @@ struct LaptopKeyboard: View {
     let send: (InputEvent) -> Void
     @State private var keys = LaptopKeys()
 
+    @State private var symbols = false
+
     var body: some View {
+        Group {
+            if layout.hasPad {
+                wideKeys
+            } else {
+                standardKeys
+            }
+        }
+        .disabled(!active)
+        .opacity(active ? 1 : 0.45)
+        .onChange(of: active) { _, value in if !value { keys = LaptopKeys() } }
+    }
+
+    // Reserve the same width for the pad. Move punctuation off the letter rows
+    // and give the visual gutters to the neighboring buttons for easier typing.
+    private var wideKeys: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                characters(symbols ? "1234567890" : "qwertyuiop")
+            }
+            HStack(spacing: 0) {
+                characters(symbols ? "-=[]\\;'/`" : "asdfghjkl")
+                special("⌫", .delete)
+            }
+            HStack(spacing: 0) {
+                modifierKey("Shift", .shift)
+                if symbols {
+                    characters(",.")
+                    modifierKey("Opt", .option)
+                    special("Del", .forwardDelete)
+                    special("Home", .home)
+                    special("↑", .up)
+                    special("↓", .down)
+                    special("End", .end)
+                } else {
+                    characters("zxcvbnm.")
+                }
+                special("Enter", .return, accent: true)
+            }
+            HStack(spacing: 0) {
+                cap(symbols ? "ABC" : "123", function: true, accent: symbols) {
+                    symbols.toggle()
+                }
+                .accessibilityLabel(symbols ? "Show letters" : "Show numbers and symbols")
+                special("Esc", .escape)
+                modifierKey("Ctrl", .control)
+                modifierKey("⌘", .command)
+                special("Space", .space)
+                    .containerRelativeFrame(.horizontal) { length, _ in length * 0.21 }
+                special("←", .left)
+                special("→", .right)
+                special("Tab", .tab)
+            }
+        }
+    }
+
+    private var standardKeys: some View {
         VStack(spacing: 5) {
             if layout == .code {
                 HStack(spacing: 4) {
@@ -664,15 +722,12 @@ struct LaptopKeyboard: View {
                 modifierKey("Opt", .option)
                 modifierKey("⌘", .command)
                 special("Space", .space)
-                    .containerRelativeFrame(.horizontal) { length, _ in length * (layout.hasPad ? 0.23 : 0.33) }
+                    .containerRelativeFrame(.horizontal) { length, _ in length * 0.33 }
                 special("←", .left)
                 special("↓", .down)
                 special("→", .right)
             }
         }
-        .disabled(!active)
-        .opacity(active ? 1 : 0.45)
-        .onChange(of: active) { _, value in if !value { keys = LaptopKeys() } }
     }
 
     private func characters(_ text: String) -> some View {
@@ -707,7 +762,7 @@ struct LaptopKeyboard: View {
             action()
         } label: {
             Text(title)
-                .font(.system(size: title.count > 1 ? 14 : 20, weight: .medium, design: .rounded))
+                .font(.system(size: title.count > 1 ? 14 : (layout.hasPad ? 23 : 20), weight: .medium, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
                 .padding(.horizontal, 2)
@@ -715,6 +770,7 @@ struct LaptopKeyboard: View {
                 .foregroundStyle(accent ? Color.black : Color.white)
                 .background(accent ? Palette.mint : Color.white.opacity(function ? 0.12 : 0.21),
                             in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(layout.hasPad ? 2 : 0)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
