@@ -91,6 +91,44 @@ class ClientPeer {
 struct VoiceStreamer { static let sampleRate = 16000 }
 @main struct Run {
     @MainActor static func main() async throws {
+        let saved = HostConnection(host: PairedHost(), identity: ClientIdentity())
+        saved.connect()
+        // No callbacks at all, as when every socket is waiting for a route.
+        let waiting = WebSocketChannel.opened.last!
+        try await Task.sleep(for: .milliseconds(4400))
+        precondition(saved.retryNumber == 1 && WebSocketChannel.opened.last !== waiting)
+        let recovered = WebSocketChannel.opened.last!
+        recovered.onState?(.ready)
+        recovered.onMessage?(.auth(.init(proof: Data())))
+        precondition(saved.phase == .negotiating)
+        saved.disconnect()
+        print("Silent initial route timeout recovered on a fresh socket")
+        saved.connect()
+        for i in 1...3 {
+            let routes = Array(WebSocketChannel.opened.suffix(2))
+            for route in routes { route.onState?(.closed(nil)) }
+            if i < 3 {
+                precondition(saved.retryNumber == i && saved.phase == .connecting)
+                try await Task.sleep(for: .milliseconds(i == 1 ? 250 : 600))
+                precondition(WebSocketChannel.opened.last !== routes.last)
+            } else {
+                precondition(!saved.isActive && saved.allowAutomaticConnect)
+            }
+        }
+        saved.connect()
+        WebSocketChannel.opened.suffix(2).forEach { $0.onState?(.closed(nil)) }
+        saved.disconnect()
+        let count = WebSocketChannel.opened.count
+        try await Task.sleep(for: .milliseconds(250))
+        precondition(WebSocketChannel.opened.count == count && saved.phase == .idle)
+        var invite = PairedHost()
+        invite.pendingInviteId = "pending"
+        let fresh = HostConnection(host: invite, identity: ClientIdentity())
+        fresh.connect()
+        WebSocketChannel.opened.suffix(2).forEach { $0.onState?(.closed(nil)) }
+        precondition(!fresh.isActive && !fresh.allowAutomaticConnect)
+        WebSocketChannel.opened.removeAll()
+        print("Saved Mac initial retries, retry limit, cancellation and pending pairing passed")
         let c = HostConnection(host: PairedHost(), identity: ClientIdentity())
         c.connect()
         let ch = WebSocketChannel.opened.first!

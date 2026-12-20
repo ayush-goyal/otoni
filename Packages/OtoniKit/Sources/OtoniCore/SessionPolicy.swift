@@ -45,7 +45,7 @@ public struct SessionPolicy {
     public private(set) var retries = 0
     public mutating func recovered() { retries = 0 }
 
-    /// Only arm after a previously authenticated session loses transport.
+    /// The caller limits initial route retries for saved Macs to two.
     /// The caller cancels retries on an explicit exit or authentication failure.
     public mutating func retryDelay() -> Double? {
         let delays = [0.15, 0.4, 0.9, 1.8, 3.6]

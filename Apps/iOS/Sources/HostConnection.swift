@@ -168,7 +168,11 @@ final class HostConnection: ObservableObject {
                 : "No route to this Mac. Pair again on the same Wi-Fi.")
             return
         }
-        after(7) { $0.transportLost("No route responded. Check Wi-Fi or Tailscale.") }
+        // Recreate waiting sockets as Wi-Fi or the VPN comes up after foregrounding.
+        // Keep the original deadline for one-time invites and established sessions.
+        let initial = host.pendingInviteId == nil && !recovering
+        let timeout: Double = initial && retryNumber < 2 ? 4 : 7
+        after(timeout) { $0.transportLost("Can't reach Mac. Wake it and check C3 and the network.") }
         let total = routes.count
         var failures = 0
         for (label, ch) in routes {
@@ -252,7 +256,11 @@ final class HostConnection: ObservableObject {
     }
 
     private func transportLost(_ reason: String) {
-        let canRetry = (recovering || secure != nil) && host.pendingInviteId == nil
+        // A saved Mac may be temporarily unreachable even before the first handshake.
+        // Never retry a one-time invite or an authentication failure here.
+        let established = recovering || secure != nil
+        let starting = phase == .connecting && policy.retries < 2
+        let canRetry = (established || starting) && host.pendingInviteId == nil
         if host.pendingInviteId != nil { allowAutomaticConnect = false }
         teardown()
         guard canRetry, allowAutomaticConnect, let delay = policy.retryDelay() else {
@@ -260,7 +268,7 @@ final class HostConnection: ObservableObject {
             phase = .failed(reason)
             return
         }
-        recovering = true
+        recovering = established
         retryNumber = policy.retries
         phase = .connecting
         let token = attempt
