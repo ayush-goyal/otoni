@@ -135,3 +135,25 @@ public struct LaptopKeys {
         return String(character).uppercased()
     }
 }
+
+public enum LaptopLayout: String, CaseIterable {
+    case full = "Full"
+    case code = "Code"
+    case left = "Trackpad Left"
+    case right = "Trackpad Right"
+
+    public var hasPad: Bool { self == .left || self == .right }
+}
+
+public enum PointerViewport {
+    /// Keep the pointer inside a central area without panning on every movement.
+    public static func offset(pointer: CGFloat, content: CGFloat, viewport: CGFloat,
+                              current: CGFloat, center: Bool) -> CGFloat {
+        guard content > viewport else { return (content - viewport) / 2 }
+        let point = pointer * content
+        let margin = viewport * 0.2
+        let target = center ? point - viewport / 2 :
+            min(point - margin, max(current, point - viewport + margin))
+        return max(0, min(content - viewport, target))
+    }
+}

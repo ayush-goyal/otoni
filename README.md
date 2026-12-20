@@ -71,6 +71,10 @@ C3 adds one-handed Mac controls and improves microphone handling on iPhone and i
 
 ### Control your Mac without speaking
 
+On a half-open iPhone Duo with the hinge horizontal, choose **Full**, **Code**, **Trackpad Left** or **Trackpad Right** from the keyboard menu. C3 remembers this choice. You can also set it under **Connection & Controls → Duo laptop mode**. With a side trackpad, the upper screen still accepts direct taps. The Code layout adds a row of shortcuts, including Tab and Enter.
+
+In fullscreen or laptop mode, tap the magnifier to zoom around the last tap or pointer position. Move the trackpad pointer toward an edge to pan. Tap the magnifier again to fit the entire desktop. In direct touch mode you can also pinch and pan.
+
 Connect to your Mac and choose **Trackpad** or **Keys** below the screen. The Mac needs Accessibility permission. These controls work with the existing Mac host and relay.
 
 - **Trackpad** starts with a ring in the center of the display. Slide one finger to move it, tap to click, or hold and move to drag. Slide two fingers to scroll or tap with two fingers to right-click.

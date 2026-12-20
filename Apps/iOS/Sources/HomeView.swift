@@ -707,6 +707,7 @@ private struct ConnectionDetails: View {
     @AppStorage("pointerSpeed") private var speed = 1.0
     @AppStorage("leftHanded") private var leftHanded = false
     @AppStorage("shortAudioPackets") private var shortAudio = false
+    @AppStorage("laptopLayout") private var laptopLayout = LaptopLayout.full
 
     var body: some View {
         NavigationStack {
@@ -751,6 +752,13 @@ private struct ConnectionDetails: View {
                                           systemImage: selected ? "checkmark.circle.fill" : "display")
                                 }
                             }
+                        }
+                    }
+                }
+                Section("Duo laptop mode") {
+                    Picker("Default keyboard", selection: $laptopLayout) {
+                        ForEach(LaptopLayout.allCases, id: \.self) { layout in
+                            Text(layout.rawValue).tag(layout)
                         }
                     }
                 }

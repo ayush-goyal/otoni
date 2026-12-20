@@ -621,12 +621,24 @@ struct StopButton: View {
 /// The lower panel of a horizontally folded Duo. Each tap goes straight to
 /// the focused Mac app without summoning a second software keyboard.
 struct LaptopKeyboard: View {
+    let layout: LaptopLayout
     let active: Bool
     let send: (InputEvent) -> Void
     @State private var keys = LaptopKeys()
 
     var body: some View {
         VStack(spacing: 5) {
+            if layout == .code {
+                HStack(spacing: 4) {
+                    ForEach([RemoteKey.tab, .enter, .undo, .copy, .paste, .save, .find, .palette, .interrupt], id: \.self) { shortcut in
+                        cap(shortcut == .enter ? "Enter" : shortcut.title, function: true) {
+                            keys = LaptopKeys()
+                            send(shortcut.event)
+                        }
+                        .accessibilityLabel(shortcut.accessibleTitle)
+                    }
+                }
+            }
             HStack(spacing: 4) {
                 special("Esc", .escape)
                 characters("1234567890-=")
@@ -652,7 +664,7 @@ struct LaptopKeyboard: View {
                 modifierKey("Opt", .option)
                 modifierKey("⌘", .command)
                 special("Space", .space)
-                    .containerRelativeFrame(.horizontal) { length, _ in length * 0.33 }
+                    .containerRelativeFrame(.horizontal) { length, _ in length * (layout.hasPad ? 0.23 : 0.33) }
                 special("←", .left)
                 special("↓", .down)
                 special("→", .right)

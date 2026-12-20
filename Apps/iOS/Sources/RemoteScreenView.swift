@@ -19,6 +19,9 @@ struct RemoteScreenView: UIViewRepresentable {
     var sinkSize: CGSize? = nil
     var interactive: Bool
     var pointer: RemotePointer? = nil
+    var zoomRequest = 0
+    var zoomTarget: RemotePointer? = nil
+    var zoomChanged: ((Bool) -> Void)? = nil
     var directFrameReady: (() -> Void)? = nil
     var send: (InputEvent) -> Void = { _ in }
 
@@ -27,11 +30,14 @@ struct RemoteScreenView: UIViewRepresentable {
     func updateUIView(_ v: RemoteScreenUIView, context: Context) {
         v.send = send
         v.directFrameReady = directFrameReady
+        v.zoomChanged = zoomChanged
+        v.zoomTarget = zoomTarget
         v.pointer = pointer
         v.interactive = interactive
         v.setTrack(track)
         v.setImage(track == nil ? image : nil)
         v.setSink(sink, size: sinkSize)
+        v.applyZoomRequest(zoomRequest)
     }
 
     static func dismantleUIView(_ v: RemoteScreenUIView, coordinator: ()) {
@@ -49,7 +55,7 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
             gestures.forEach { $0.isEnabled = interactive }
             scroll.pinchGestureRecognizer?.isEnabled = interactive
             scroll.panGestureRecognizer.isEnabled = interactive
-            if !interactive { scroll.zoomScale = 1 }
+            if !interactive && zoomTarget == nil { scroll.zoomScale = 1 }
         }
     }
 
@@ -57,7 +63,45 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
     private let content = UIView()
     private let pointerRing = UIView(frame: CGRect(x: 0, y: 0, width: 18, height: 18))
     var pointer: RemotePointer? {
-        didSet { updatePointer() }
+        didSet {
+            guard pointer != oldValue else { return }
+            updatePointer()
+            if let pointer { reveal(pointer, center: false) }
+        }
+    }
+
+    var zoomChanged: ((Bool) -> Void)?
+    var zoomTarget: RemotePointer?
+    private var lastZoomRequest = 0
+    private var reportedZoom = false
+    private var resizing = false
+
+    func applyZoomRequest(_ request: Int) {
+        guard request != lastZoomRequest, let target = zoomTarget else { return }
+        lastZoomRequest = request
+        layoutIfNeeded()
+        if scroll.zoomScale > 1.01 {
+            scroll.setZoomScale(1, animated: false)
+            centerContent()
+        } else {
+            // Fill letterboxing on narrow displays, with enough magnification for text.
+            let fill = max(bounds.width / max(1, content.bounds.width),
+                           bounds.height / max(1, content.bounds.height))
+            scroll.setZoomScale(min(3, max(2, fill)), animated: false)
+            reveal(target, center: true)
+        }
+    }
+
+    private func reveal(_ target: RemotePointer, center: Bool) {
+        guard scroll.zoomScale > 1.01, !scroll.isZooming, !scroll.isDragging,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let current = scroll.contentOffset
+        let next = CGPoint(
+            x: PointerViewport.offset(pointer: CGFloat(target.x), content: content.frame.width,
+                                      viewport: bounds.width, current: current.x, center: center),
+            y: PointerViewport.offset(pointer: CGFloat(target.y), content: content.frame.height,
+                                      viewport: bounds.height, current: current.y, center: center))
+        if current != next { scroll.setContentOffset(next, animated: false) }
     }
 
     // Use the fitted video bounds, including any letterboxing on the phone.
@@ -167,11 +211,13 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        scroll.frame = bounds
-        guard bounds.width > 0, contentSize.width > 0 else { return }
+        guard bounds.width > 0, bounds.height > 0, contentSize.width > 0 else { return }
         let s = min(bounds.width / contentSize.width, bounds.height / contentSize.height)
         let fit = CGSize(width: contentSize.width * s, height: contentSize.height * s)
+        guard scroll.frame != bounds || content.bounds.size != fit else { return }
+        resizing = true
         let zoom = scroll.zoomScale
+        scroll.frame = bounds
         scroll.zoomScale = 1
         content.frame = CGRect(origin: .zero, size: fit)
         updatePointer()
@@ -183,7 +229,9 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
         CATransaction.commit()
         scroll.contentSize = fit
         scroll.zoomScale = zoom
+        resizing = false
         centerContent()
+        if let target = zoomTarget { reveal(target, center: true) }
     }
 
     private func centerContent() {
@@ -199,7 +247,17 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
     // MARK: Delegates
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { centerContent() }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centerContent()
+        pointerRing.transform = CGAffineTransform(scaleX: 1 / scroll.zoomScale, y: 1 / scroll.zoomScale)
+        let zoomed = scroll.zoomScale > 1.01
+        guard !resizing, zoomed != reportedZoom else { return }
+        reportedZoom = zoomed
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.reportedZoom == zoomed else { return }
+            self.zoomChanged?(zoomed)
+        }
+    }
 
     func videoView(_ videoView: any RTCVideoRenderer, didChangeVideoSize size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }

@@ -97,3 +97,25 @@ extension RemoteControlsTests {
         XCTAssertEqual(keys.label("/"), "/")
     }
 }
+
+extension RemoteControlsTests {
+    func testZoomCentersTracksAndClamps() {
+        func offset(_ x: CGFloat, _ center: Bool = false) -> CGFloat {
+            PointerViewport.offset(pointer: x, content: 1000, viewport: 400, current: 200, center: center)
+        }
+        XCTAssertEqual(offset(0.5, true), 300)
+        XCTAssertEqual(offset(0.5), 200)
+        XCTAssertEqual(offset(0.2), 120)
+        XCTAssertEqual(offset(0.9), 580)
+        XCTAssertEqual(offset(1), 600)
+        XCTAssertEqual(offset(0), 0)
+        XCTAssertEqual(PointerViewport.offset(pointer: 1, content: 300, viewport: 400, current: 0, center: true), -50)
+    }
+
+    func testDuoLayoutsPersistAndSelectOnlyOneTrackpad() {
+        for layout in LaptopLayout.allCases {
+            XCTAssertEqual(LaptopLayout(rawValue: layout.rawValue), layout)
+        }
+        XCTAssertEqual(LaptopLayout.allCases.filter(\.hasPad), [.left, .right])
+    }
+}
