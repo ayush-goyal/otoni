@@ -25,8 +25,9 @@ struct FullscreenView: View {
     @AppStorage("laptopLayout") private var layout = LaptopLayout.right
     @State private var zoomRequest = 0
     @State private var zoomed = false
-    private var miniPad: Bool { split != nil && layout.hasPad }
-    private var padEnabled: Bool { canType && (trackpad || miniPad) && !typing }
+    @State private var padOnly = false
+    private var deckPad: Bool { split != nil && (padOnly || layout.hasPad) }
+    private var padEnabled: Bool { canType && (trackpad || deckPad) && !typing }
     @State private var precision = false
     @State private var collapsed = false
     @State private var typing = false
@@ -60,14 +61,14 @@ struct FullscreenView: View {
             ZStack {
                 RemoteScreenView(track: connection.videoTrack, image: connection.glanceImage,
                                  sink: connection.media == .relayed ? connection.videoSink : nil,
-                                 sinkSize: connection.relayedVideoSize, interactive: enabled && (!trackpad || miniPad) && !typing && !pointer.dragging,
-                                 pointer: trackpad || miniPad ? pointer : nil,
+                                 sinkSize: connection.relayedVideoSize, interactive: enabled && (!trackpad || deckPad) && !typing && !pointer.dragging,
+                                 pointer: trackpad || deckPad ? pointer : nil,
                                  zoomRequest: zoomRequest, zoomTarget: pointer,
                                  zoomChanged: { zoomed = $0 }, send: directInput)
                 if preview {
                     FakeDesktop().aspectRatio(1.6, contentMode: .fit).allowsHitTesting(false)
                 }
-                if trackpad && !miniPad && padEnabled { pad }
+                if trackpad && !deckPad && padEnabled { pad }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
@@ -112,6 +113,7 @@ struct FullscreenView: View {
                                 FullscreenKeys(active: canType, openKeyboard: {
                                     releaseDrag()
                                     if preferLaptopKeyboard && flatHeight != nil {
+                                        padOnly = false
                                         flatKeyboard = true
                                     } else {
                                         typing = true
@@ -152,6 +154,10 @@ struct FullscreenView: View {
             if !allowed { keyboardFocused = false; typing = false }
         }
         .onChange(of: layout) { _, _ in releaseDrag() }
+        .onChange(of: padOnly) { _, _ in
+            releaseDrag()
+            Haptics.tap(.light)
+        }
         .onChange(of: padEnabled) { _, active in if !active { releaseDrag() } }
         .onChange(of: trackpad) { _, _ in
             releaseDrag()
@@ -174,15 +180,31 @@ struct FullscreenView: View {
             HStack(spacing: 10) {
                 tool("xmark", "Exit full screen") { dismiss() }
                 if division == nil {
-                    tool("keyboard.chevron.compact.down", "Hide laptop keyboard") {
+                    tool("chevron.down", "Hide lower panel") {
                         releaseDrag()
                         flatKeyboard = false
                     }
                 }
+                ViewThatFits(in: .horizontal) {
+                    Picker("Lower panel", selection: $padOnly) {
+                        Text("Keyboard").tag(false)
+                        Text("Trackpad").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 194)
+                    tool(padOnly ? "keyboard" : "cursorarrow.motionlines",
+                         padOnly ? "Show Mac keyboard" : "Show large trackpad") { padOnly.toggle() }
+                }
                 Menu {
-                    Picker("Default keyboard", selection: $layout) {
+                    Picker("Keyboard layout", selection: $layout) {
                         ForEach(LaptopLayout.allCases, id: \.self) { option in
                             Text(option.rawValue).tag(option)
+                        }
+                    }
+                    if !deckPad {
+                        Picker("Upper screen", selection: $trackpad) {
+                            Text("Tap to click").tag(false)
+                            Text("Trackpad").tag(true)
                         }
                     }
                     if division == nil {
@@ -195,26 +217,15 @@ struct FullscreenView: View {
                         .disabled(!canType)
                     }
                 } label: {
-                    Label(layout.rawValue, systemImage: "keyboard")
-                        .lineLimit(1).font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 10).frame(height: 44)
-                        .background(.thinMaterial, in: Capsule())
+                    Image(systemName: "slider.horizontal.3")
+                        .frame(width: 44, height: 44)
+                        .background(.thinMaterial, in: Circle())
                 }
+                .accessibilityLabel("Keyboard layout and controls")
+                .accessibilityValue(layout.rawValue)
                 .tint(.white)
-                if !miniPad {
-                    ViewThatFits(in: .horizontal) {
-                        Picker("Pointer mode", selection: $trackpad) {
-                            Text("Tap to click").tag(false)
-                            Text("Trackpad").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 208)
-                        tool(trackpad ? "cursorarrow" : "hand.tap",
-                             trackpad ? "Switch to direct taps" : "Switch to trackpad") { trackpad.toggle() }
-                    }
-                }
                 zoomTool
-                if trackpad || miniPad {
+                if trackpad || deckPad {
                     tool("scope", "Precision mode", active: precision) { precision.toggle() }
                 }
                 Spacer(minLength: 0)
@@ -224,14 +235,19 @@ struct FullscreenView: View {
                          active: audio.expanded) { audio.toggle() }
                 }
             }
-            GeometryReader { proxy in
-                HStack(spacing: 8) {
-                    if layout == .left { smallPad.frame(width: proxy.size.width * 0.23) }
-                    LaptopKeyboard(layout: layout, active: canType, send: sendKey)
-                        .id(layout)
-                    if layout == .right { smallPad.frame(width: proxy.size.width * 0.23) }
+            if padOnly {
+                deckTrackpad(large: true)
+                FullscreenKeys(active: canType, openKeyboard: { padOnly = false }, send: sendKey)
+            } else {
+                GeometryReader { proxy in
+                    HStack(spacing: 8) {
+                        if layout == .left { deckTrackpad(large: false).frame(width: proxy.size.width * 0.23) }
+                        LaptopKeyboard(layout: layout, active: canType, send: sendKey)
+                            .id(layout)
+                        if layout == .right { deckTrackpad(large: false).frame(width: proxy.size.width * 0.23) }
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height)
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -240,13 +256,21 @@ struct FullscreenView: View {
         .background(Color(white: 0.075))
     }
 
-    private var smallPad: some View {
+    private func deckTrackpad(large: Bool) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 16)
                 .fill(pointer.dragging ? Palette.sageDeep : Color.white.opacity(0.10))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.22)))
-            Image(systemName: "cursorarrow.motionlines")
-                .font(.title2).foregroundStyle(.white.opacity(0.4))
+            VStack(spacing: 6) {
+                Image(systemName: "cursorarrow.motionlines").font(.title2)
+                if large {
+                    Text(pointer.dragging ? "Lift to drop" : "Tap to click · Hold to drag")
+                        .font(.subheadline.weight(.medium))
+                    Text("Two fingers to scroll or right-click").font(.footnote)
+                }
+            }
+            .foregroundStyle(.white.opacity(0.65))
+            .allowsHitTesting(false)
             if padEnabled { pad }
         }
     }
@@ -304,6 +328,13 @@ struct FullscreenView: View {
                     .accessibilityValue(trackpad ? "Trackpad" : "Tap to click")
                     .accessibilityHint("Double tap to switch modes")
                 }
+                if flatHeight != nil {
+                    tool("cursorarrow.motionlines", "Show large trackpad") {
+                        releaseDrag()
+                        padOnly = true
+                        flatKeyboard = true
+                    }
+                }
                 zoomTool
                 if trackpad {
                     tool("scope", "Precision mode", active: precision) { precision.toggle() }
@@ -360,7 +391,7 @@ struct FullscreenView: View {
             if !preview { connection.send(event) }
             return
         }
-        guard enabled, !trackpad || miniPad else { return }
+        guard enabled, !trackpad || deckPad else { return }
         if case .pointerMove(let x, let y) = event { pointer.place(x: x, y: y) }
         if !preview { connection.send(event) }
     }

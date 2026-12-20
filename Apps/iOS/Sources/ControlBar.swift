@@ -466,7 +466,7 @@ struct FullscreenKeys: View {
                     .foregroundStyle(Palette.ink)
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
             }
-            .accessibilityLabel("Show iPhone keyboard")
+            .accessibilityLabel("Show keyboard")
             key(.escape)
             Button {
                 keys.control.toggle()
