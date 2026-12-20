@@ -129,3 +129,25 @@ extension RemoteControlsTests {
         XCTAssertEqual(FlatKeyboard.height(in: CGSize(width: 900, height: 1024)), 330)
     }
 }
+
+extension RemoteControlsTests {
+    func testSwipeMatchesPathAcrossUnevenRowsAndRepeatedLetters() {
+        let lexicon = SwipeLexicon(words: "help hold hero hello world word work code cope")
+        for inset: CGFloat in [0, 38] {
+            var centers = [Character: CGPoint]()
+            for (row, keys) in ["qwertyuiop","asdfghjkl","zxcvbnm"].enumerated() {
+                for (index, ch) in keys.enumerated() {
+                    centers[ch] = CGPoint(x: CGFloat(index) * 40 + (row == 0 ? inset : 0), y: CGFloat(row) * 53)
+                }
+            }
+            for word in ["hello","world","code"] {
+                var stroke = word.map { centers[$0]! }
+                stroke[0].x += 6
+                stroke.insert(stroke[0], at: 1)
+                XCTAssertEqual(lexicon.match(stroke, centers: centers, unit: 40), word)
+            }
+            XCTAssertNil(lexicon.match([.zero,.zero], centers: centers, unit: 40))
+            XCTAssertNil(lexicon.match([.zero,CGPoint(x: 999, y: 999)], centers: centers, unit: 40))
+        }
+    }
+}

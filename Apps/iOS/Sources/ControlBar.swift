@@ -618,6 +618,20 @@ struct StopButton: View {
     }
 }
 
+private struct LetterFrames: PreferenceKey {
+    static let defaultValue: [Character: CGRect] = [:]
+    static func reduce(value: inout [Character: CGRect], nextValue: () -> [Character: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+private enum SwipeDictionary {
+    static let loaded = Task.detached(priority: .userInitiated) { () -> SwipeLexicon in
+        let data = NSDataAsset(name: "SwipeWords")?.data ?? Data()
+        return SwipeLexicon(words: String(decoding: data, as: UTF8.self))
+    }
+}
+
 /// The lower panel of a horizontally folded Duo. Each tap goes straight to
 /// the focused Mac app without summoning a second software keyboard.
 struct LaptopKeyboard: View {
@@ -627,6 +641,14 @@ struct LaptopKeyboard: View {
     @State private var keys = LaptopKeys()
 
     @State private var symbols = false
+    var pointer: RemotePointer
+    @AppStorage("swipeTyping") private var swipeTyping = true
+    @State private var dictionary: SwipeLexicon?
+    @State private var frames: [Character: CGRect] = [:]
+    @State private var trail: [CGPoint] = []
+    @State private var previousSwipe = false
+    @GestureState private var tracing = false
+    @Namespace private var keyboardSpace
 
     var body: some View {
         Group {
@@ -638,7 +660,23 @@ struct LaptopKeyboard: View {
         }
         .disabled(!active)
         .opacity(active ? 1 : 0.45)
-        .onChange(of: active) { _, value in if !value { keys = LaptopKeys() } }
+        .coordinateSpace(name: keyboardSpace)
+        .onPreferenceChange(LetterFrames.self) { frames = $0 }
+        .overlay {
+            if tracing {
+                Path { path in path.addLines(trail) }
+                    .stroke(Palette.mint.opacity(0.8), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                    .allowsHitTesting(false)
+            }
+        }
+        .task(id: swipeTyping) {
+            if swipeTyping { dictionary = await SwipeDictionary.loaded.value }
+        }
+        .onChange(of: tracing) { _, moving in if !moving { trail = [] } }
+        .onChange(of: pointer) { _, _ in previousSwipe = false }
+        .onChange(of: active) { _, value in
+            if !value { keys = LaptopKeys(); previousSwipe = false; trail = [] }
+        }
     }
 
     // Reserve the same width for the pad. Move punctuation off the letter rows
@@ -691,6 +729,7 @@ struct LaptopKeyboard: View {
                     ForEach([RemoteKey.tab, .enter, .undo, .copy, .paste, .save, .find, .palette, .interrupt], id: \.self) { shortcut in
                         cap(shortcut == .enter ? "Enter" : shortcut.title, function: true) {
                             keys = LaptopKeys()
+                            previousSwipe = false
                             send(shortcut.event)
                         }
                         .accessibilityLabel(shortcut.accessibleTitle)
@@ -732,8 +771,43 @@ struct LaptopKeyboard: View {
 
     private func characters(_ text: String) -> some View {
         ForEach(Array(text), id: \.self) { character in
-            cap(keys.label(character)) { press(.character(String(character))) }
+            let button = cap(keys.label(character)) { press(.character(String(character))) }
+            if character.isLetter && swipeTyping {
+                button.background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: LetterFrames.self,
+                            value: [character: proxy.frame(in: .named(keyboardSpace))])
+                    }
+                }
+                .highPriorityGesture(swipe(from: character))
+            } else {
+                button
+            }
         }
+    }
+
+    private func swipe(from letter: Character) -> some Gesture {
+        DragGesture(minimumDistance: 14, coordinateSpace: .named(keyboardSpace))
+            .updating($tracing) { _, moving, _ in moving = true }
+            .onChanged { value in
+                if trail.isEmpty { trail = [value.startLocation] }
+                if trail.count < 512 { trail.append(value.location) }
+            }
+            .onEnded { value in
+                defer { trail = [] }
+                guard active, !symbols, keys.modifiers.allSatisfy({ $0 == .shift }),
+                      let unit = frames[letter]?.width, let dictionary else { return }
+                let centers = frames.mapValues { CGPoint(x: $0.midX, y: $0.midY) }
+                guard let word = dictionary.match(trail + [value.location], centers: centers, unit: unit) else {
+                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    return
+                }
+                let text = keys.modifiers.contains(.shift) ? word.capitalized : word
+                keys = LaptopKeys()
+                send(.text((previousSwipe ? " " : "") + text, method: .type, submit: false))
+                previousSwipe = true
+                Haptics.tap(.light)
+            }
     }
 
     private func special(_ title: String, _ name: KeyName.Named, accent: Bool = false) -> some View {
@@ -752,6 +826,7 @@ struct LaptopKeyboard: View {
 
     private func press(_ name: KeyName) {
         guard active else { return }
+        previousSwipe = false
         send(keys.press(name))
     }
 

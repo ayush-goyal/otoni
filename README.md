@@ -73,6 +73,8 @@ C3 adds one-handed Mac controls and improves microphone handling on iPhone and i
 
 On the unfolded Duo, tap **Keys** or the fullscreen keyboard icon to open the laptop keyboard below the Mac display. Fold the Duo halfway with the hinge horizontal to align it to the fold. Switch between **Keyboard** and **Trackpad** above the lower panel. Trackpad fills the panel with a large pad and keeps the shortcut row available. Tap the sliders to select **Full**, **Code**, **Trackpad Left** or **Trackpad Right** for the keyboard. C3 remembers this choice. You can also set it under **Connection & Controls → Laptop keyboard**. The default is Trackpad Right unless you already chose a layout. Select **Use iPhone keyboard** in the layout menu for dictation, or turn off **Use when unfolded** to restore the system keyboard on flat screens. With a side trackpad, the upper screen still accepts direct taps. The Code layout adds a row of shortcuts, including Tab and Enter.
 
+**Swipe typing** works across the laptop keyboard layouts. Slide through the letters of an English word and lift to type it on the Mac. Consecutive swipes insert a space between words. Tap Shift first to capitalize. Tap individual keys for code, names, acronyms and words outside the [offline dictionary](docs/SWIPE-WORDS.md). Turn swipe typing off in the sliders menu.
+
 In fullscreen or laptop mode, tap the magnifier to zoom around the last tap or pointer position. Move the trackpad pointer toward an edge to pan. Tap the magnifier again to fit the entire desktop. In direct touch mode you can also pinch and pan.
 
 Connect to your Mac and choose **Trackpad** or **Keys** below the screen. The Mac needs Accessibility permission. These controls work with the existing Mac host and relay.

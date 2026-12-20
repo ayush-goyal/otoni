@@ -26,6 +26,7 @@ struct FullscreenView: View {
     @State private var zoomRequest = 0
     @State private var zoomed = false
     @State private var padOnly = false
+    @AppStorage("swipeTyping") private var swipeTyping = true
     private var deckPad: Bool { split != nil && (padOnly || layout.hasPad) }
     private var padEnabled: Bool { canType && (trackpad || deckPad) && !typing }
     @State private var precision = false
@@ -196,6 +197,7 @@ struct FullscreenView: View {
                          padOnly ? "Show Mac keyboard" : "Show large trackpad") { padOnly.toggle() }
                 }
                 Menu {
+                    Toggle("Swipe typing", isOn: $swipeTyping)
                     Picker("Keyboard layout", selection: $layout) {
                         ForEach(LaptopLayout.allCases, id: \.self) { option in
                             Text(option.rawValue).tag(option)
@@ -242,7 +244,7 @@ struct FullscreenView: View {
                 GeometryReader { proxy in
                     HStack(spacing: 8) {
                         if layout == .left { deckTrackpad(large: false).frame(width: proxy.size.width * 0.23) }
-                        LaptopKeyboard(layout: layout, active: canType, send: sendKey)
+                        LaptopKeyboard(layout: layout, active: canType, send: sendKey, pointer: pointer)
                             .id(layout)
                         if layout == .right { deckTrackpad(large: false).frame(width: proxy.size.width * 0.23) }
                     }

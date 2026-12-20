@@ -8,7 +8,7 @@ tests="$root/Packages/OtoniKit/Tests/OtoniCoreTests"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-sources=( "$core"/{Constants,PairingInvite,Messages,VoiceCapture,RemoteControls,InputSequencer,SessionPolicy}.swift )
+sources=( "$core"/{Constants,PairingInvite,Messages,VoiceCapture,RemoteControls,SwipeLexicon,InputSequencer,SessionPolicy}.swift )
 if [[ ${1:-} == bench ]]; then
     swiftc -swift-version 5 -O "${sources[@]}" "$root/tools/StopBenchmark.swift" -o bench
     ./bench "${2:-20}"
