@@ -157,3 +157,12 @@ public enum PointerViewport {
         return max(0, min(content - viewport, target))
     }
 }
+
+/// Leave space for both the Mac display and five or six rows of keys.
+/// A real hinge always takes precedence over this flat-screen sizing policy.
+public enum FlatKeyboard {
+    public static func height(in size: CGSize) -> CGFloat? {
+        guard size.width >= 540, size.height >= 440 else { return nil }
+        return min(330, max(236, size.height * 0.46))
+    }
+}

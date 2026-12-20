@@ -119,3 +119,13 @@ extension RemoteControlsTests {
         XCTAssertEqual(LaptopLayout.allCases.filter(\.hasPad), [.left, .right])
     }
 }
+
+extension RemoteControlsTests {
+    func testFlatKeyboardReservesRoomForDesktop() {
+        XCTAssertNil(FlatKeyboard.height(in: CGSize(width: 390, height: 844)))
+        XCTAssertNil(FlatKeyboard.height(in: CGSize(width: 844, height: 390)))
+        XCTAssertEqual(FlatKeyboard.height(in: CGSize(width: 540, height: 440)), 236)
+        XCTAssertEqual(FlatKeyboard.height(in: CGSize(width: 720, height: 600)), 276)
+        XCTAssertEqual(FlatKeyboard.height(in: CGSize(width: 900, height: 1024)), 330)
+    }
+}

@@ -97,7 +97,9 @@ struct SessionHome: View {
     /// Full screen was entered by rotating to landscape, so rotating back exits it.
     @State private var byRotation = false
     @State private var horizontalFold = false
-    @State private var byFold = false
+    @State private var flatKeyboard = false
+    @State private var fitsKeyboard = false
+    @AppStorage("preferLaptopKeyboard") private var preferLaptopKeyboard = true
     @State private var pasteLink = false
     @State private var scanning = false
     @State private var link = ""
@@ -126,8 +128,11 @@ struct SessionHome: View {
             horizontalFold = folded
             if folded { enterByFold() }
         }
-        .fullScreenCover(isPresented: $fullscreen, onDismiss: { byRotation = false; byFold = false }) {
-            FullscreenView(connection: connection, audio: audio, pointer: $pointer, trackpad: $fullscreenTrackpad, exitOnPortrait: byRotation, exitOnUnfold: byFold)
+        .onGeometryChange(for: Bool.self) { FlatKeyboard.height(in: $0.size) != nil } action: { fits in
+            fitsKeyboard = fits
+        }
+        .fullScreenCover(isPresented: $fullscreen, onDismiss: { byRotation = false; flatKeyboard = false }) {
+            FullscreenView(connection: connection, audio: audio, pointer: $pointer, trackpad: $fullscreenTrackpad, flatKeyboard: $flatKeyboard, exitOnPortrait: byRotation)
                 .environmentObject(model)
         }
         .pairingLinkAlert(isPresented: $pasteLink, link: $link)
@@ -166,7 +171,6 @@ struct SessionHome: View {
 
     private func enterByFold() {
         guard canGoFullscreen, !fullscreen, !scanning, !pasteLink else { return }
-        byFold = true
         fullscreen = true
     }
 
@@ -232,8 +236,13 @@ struct SessionHome: View {
             }
         }
         .frame(maxWidth: 560)
-        .onChange(of: mode) { _, _ in
+        .onChange(of: mode) { old, selected in
             releaseDrag()
+            if selected == .keys && fitsKeyboard && preferLaptopKeyboard && canGoFullscreen {
+                mode = old
+                flatKeyboard = true
+                fullscreen = true
+            }
             Haptics.tap(.light)
         }
         .onChange(of: fullscreen) { _, open in
@@ -707,7 +716,8 @@ private struct ConnectionDetails: View {
     @AppStorage("pointerSpeed") private var speed = 1.0
     @AppStorage("leftHanded") private var leftHanded = false
     @AppStorage("shortAudioPackets") private var shortAudio = false
-    @AppStorage("laptopLayout") private var laptopLayout = LaptopLayout.full
+    @AppStorage("laptopLayout") private var laptopLayout = LaptopLayout.right
+    @AppStorage("preferLaptopKeyboard") private var preferLaptopKeyboard = true
 
     var body: some View {
         NavigationStack {
@@ -755,7 +765,8 @@ private struct ConnectionDetails: View {
                         }
                     }
                 }
-                Section("Duo laptop mode") {
+                Section("Laptop keyboard") {
+                    Toggle("Use when unfolded", isOn: $preferLaptopKeyboard)
                     Picker("Default keyboard", selection: $laptopLayout) {
                         ForEach(LaptopLayout.allCases, id: \.self) { layout in
                             Text(layout.rawValue).tag(layout)

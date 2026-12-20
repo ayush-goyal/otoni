@@ -7,17 +7,25 @@ struct FullscreenView: View {
     @ObservedObject var audio: SessionAudio
     @Binding var pointer: RemotePointer
     @Binding var trackpad: Bool
+    @Binding var flatKeyboard: Bool
     var exitOnPortrait = false
-    var exitOnUnfold = false
+    @AppStorage("preferLaptopKeyboard") private var preferLaptopKeyboard = true
+    @State private var availableSize = CGSize.zero
+    private var flatHeight: CGFloat? { FlatKeyboard.height(in: availableSize) }
+    private var split: CGRect? {
+        if let division { return division }
+        guard flatKeyboard, !typing, let flatHeight else { return nil }
+        return CGRect(x: 0, y: availableSize.height - flatHeight, width: availableSize.width, height: 0)
+    }
     @State private var division: CGRect?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("pointerSpeed") private var pointerSpeed = 1.0
-    @AppStorage("laptopLayout") private var layout = LaptopLayout.full
+    @AppStorage("laptopLayout") private var layout = LaptopLayout.right
     @State private var zoomRequest = 0
     @State private var zoomed = false
-    private var miniPad: Bool { division != nil && layout.hasPad }
+    private var miniPad: Bool { split != nil && layout.hasPad }
     private var padEnabled: Bool { canType && (trackpad || miniPad) && !typing }
     @State private var precision = false
     @State private var collapsed = false
@@ -63,11 +71,11 @@ struct FullscreenView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            .ignoresSafeArea(division == nil ? .all : [], edges: .all)
-            .frame(height: division.map { max(0, $0.minY - 4) })
+            .ignoresSafeArea(split == nil ? .all : [], edges: .all)
+            .frame(height: split.map { max(0, $0.minY - 4) })
 
             VStack(spacing: 0) {
-                if let division {
+                if let division = split {
                     laptopDeck
                         .padding(.top, division.maxY + 4)
                 } else {
@@ -103,7 +111,11 @@ struct FullscreenView: View {
                             if !collapsed && !working {
                                 FullscreenKeys(active: canType, openKeyboard: {
                                     releaseDrag()
-                                    typing = true
+                                    if preferLaptopKeyboard && flatHeight != nil {
+                                        flatKeyboard = true
+                                    } else {
+                                        typing = true
+                                    }
                                 }, send: sendKey)
                                 .padding(.horizontal, 6)
                             }
@@ -116,8 +128,12 @@ struct FullscreenView: View {
         // Keep the toolbar in the safe area, independent of the video and key row widths.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .overlay(alignment: .top) {
-            if !typing && division == nil { toolbar }
+            if !typing && split == nil { toolbar }
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            availableSize = size
+        }
+        .onChange(of: split != nil) { _, _ in releaseDrag() }
         .onGeometryChange(for: CGRect?.self) { $0.laptopDivision } action: { fold in
             let wasFolded = division != nil
             division = fold
@@ -125,7 +141,7 @@ struct FullscreenView: View {
             releaseDrag()
             typing = false
             keyboardFocused = false
-            if wasFolded && exitOnUnfold { dismiss() }
+            if wasFolded { flatKeyboard = preferLaptopKeyboard }
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -145,10 +161,10 @@ struct FullscreenView: View {
         .onDisappear { releaseDrag() }
         .onChange(of: verticalSizeClass) { _, c in
             releaseDrag()
-            if c == .regular, division == nil, exitOnPortrait { dismiss() }
+            if c == .regular, split == nil, exitOnPortrait { dismiss() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            if exitOnPortrait, division == nil, UIDevice.current.orientation == .portrait { dismiss() }
+            if exitOnPortrait, split == nil, UIDevice.current.orientation == .portrait { dismiss() }
         }
         .onChange(of: connection.phase) { _, p in if p != .streaming && !preview { dismiss() } }
     }
@@ -157,11 +173,26 @@ struct FullscreenView: View {
         VStack(spacing: 6) {
             HStack(spacing: 10) {
                 tool("xmark", "Exit full screen") { dismiss() }
+                if division == nil {
+                    tool("keyboard.chevron.compact.down", "Hide laptop keyboard") {
+                        releaseDrag()
+                        flatKeyboard = false
+                    }
+                }
                 Menu {
                     Picker("Default keyboard", selection: $layout) {
                         ForEach(LaptopLayout.allCases, id: \.self) { option in
                             Text(option.rawValue).tag(option)
                         }
+                    }
+                    if division == nil {
+                        Button {
+                            releaseDrag()
+                            typing = true
+                        } label: {
+                            Label("Use iPhone keyboard", systemImage: "iphone")
+                        }
+                        .disabled(!canType)
                     }
                 } label: {
                     Label(layout.rawValue, systemImage: "keyboard")
@@ -171,12 +202,16 @@ struct FullscreenView: View {
                 }
                 .tint(.white)
                 if !miniPad {
-                    Picker("Pointer mode", selection: $trackpad) {
-                        Text("Tap to click").tag(false)
-                        Text("Trackpad").tag(true)
+                    ViewThatFits(in: .horizontal) {
+                        Picker("Pointer mode", selection: $trackpad) {
+                            Text("Tap to click").tag(false)
+                            Text("Trackpad").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 208)
+                        tool(trackpad ? "cursorarrow" : "hand.tap",
+                             trackpad ? "Switch to direct taps" : "Switch to trackpad") { trackpad.toggle() }
                     }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 208)
                 }
                 zoomTool
                 if trackpad || miniPad {
