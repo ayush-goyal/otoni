@@ -1,0 +1,453 @@
+diff --git i/Config/Activity.plist w/Config/Activity.plist
+index 85599c0..ca5bc74 100644
+--- i/Config/Activity.plist
++++ w/Config/Activity.plist
+@@ -7,5 +7,5 @@
+   <key>CFBundlePackageType</key><string>XPC!</string>
+   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+-  <key>CFBundleDisplayName</key><string>Skydive</string>
++  <key>CFBundleDisplayName</key><string>C3 Phone</string>
+   <key>CFBundleShortVersionString</key><string>0.30.0</string>
+   <key>CFBundleVersion</key><string>76</string>
+diff --git i/Config/Info.plist w/Config/Info.plist
+index 08f6566..d8716e7 100644
+--- i/Config/Info.plist
++++ w/Config/Info.plist
+@@ -3,5 +3,5 @@
+ <plist version="1.0"><dict>
+   <key>CFBundleDevelopmentRegion</key><string>en</string>
+-  <key>CFBundleDisplayName</key><string>Skydive</string>
++  <key>CFBundleDisplayName</key><string>C3 Phone</string>
+   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+@@ -13,5 +13,5 @@
+   <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>$(PRODUCT_BUNDLE_IDENTIFIER).probe.*</string></array>
+   <key>NSMicrophoneUsageDescription</key><string>Share your voice with OpenAI during a live session.</string>
+-  <key>NSLocalNetworkUsageDescription</key><string>Skydive uses the local network to find and pair with this iPhone so you can control it by voice.</string>
++  <key>NSLocalNetworkUsageDescription</key><string>C3 Phone uses the local network to find and pair with this iPhone so you can control it by voice.</string>
+   <key>NSBonjourServices</key><array>
+     <string>_remotepairing-pairable-host._tcp</string>
+diff --git i/Config/Project.xcconfig w/Config/Project.xcconfig
+index 6185e00..bbf69dd 100644
+--- i/Config/Project.xcconfig
++++ w/Config/Project.xcconfig
+@@ -1,3 +1,3 @@
+-PROBE_BUNDLE_ID = com.raynan.celluse
++PROBE_BUNDLE_ID = com.creedants.c3.phone
+ PROBE_TEAM =
+ #include? "Local.xcconfig"
+diff --git i/Examples/CellUseDemo/GlideHome.swift w/Examples/CellUseDemo/GlideHome.swift
+index ddc8760..f239c03 100644
+--- i/Examples/CellUseDemo/GlideHome.swift
++++ w/Examples/CellUseDemo/GlideHome.swift
+@@ -30,5 +30,4 @@ struct GlideHome: View {
+     @State private var usingCode = false
+     @State private var copied = false
+-    @AppStorage("skydive.shareConsent.v2") private var shareConsent = false
+     @State private var share = false
+     @State private var problem = ""
+@@ -40,5 +39,5 @@ struct GlideHome: View {
+     @ScaledMetric private var orbSize = 164.0
+     private let ink = Color(red:0.09,green:0.16,blue:0.26)
+-    private let blue = Color(red:0.14,green:0.35,blue:0.88)
++    private let blue = Color(red:0.10,green:0.39,blue:0.36)
+     private var title: String {
+         if reconnect != nil { return "Getting ready…" }
+@@ -60,8 +59,8 @@ struct GlideHome: View {
+         if account.busy { return account.code.isEmpty ? "Connecting…" : "Approve on OpenAI" }
+         if !account.signedIn { return "Talk to your iPhone" }
+-        return canStart ? "Ready to dive?" : "Connect this iPhone"
++        return canStart ? "Ready to talk?" : "Connect this iPhone"
+     }
+     private var subtitle: String {
+-        if reconnect != nil { return "Keep your iPhone upright while Skydive connects." }
++        if reconnect != nil { return "Keep your iPhone upright while C3 Phone connects." }
+         if let issue = live.issue { return issue.hint }
+         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }
+@@ -97,5 +96,4 @@ struct GlideHome: View {
+         if !account.signedIn { usingCode = false; authorize = true }
+         else if !canStart { setup = true }
+-        else if shareConsent { startSession() }
+         else { share = true }
+     }
+@@ -122,6 +120,6 @@ struct GlideHome: View {
+                 switch error as? GlideReconnectError {
+                 case .pairing, .choose: setup = true
+-                case .tunnel: problem = "Skydive couldn’t start its local VPN. Check for another active VPN and try again."
+-                case .network: problem = "Check Wi-Fi and Skydive’s Local Network permission, then try again."
++                case .tunnel: problem = "C3 Phone couldn’t start its local VPN. Check for another active VPN and try again."
++                case .network: problem = "Check Wi-Fi and C3 Phone’s Local Network permission, then try again."
+                 case .portrait: problem = "Hold your iPhone upright and tap Start again."
+                 case .busy: problem = "Phone control is busy. Try again in a moment."
+@@ -129,8 +127,8 @@ struct GlideHome: View {
+                     switch model.lastFailure {
+                     case .needsPairing, .corruptPairingRecord, .peerAuthenticationFailed:
+-                        problem = "Skydive couldn’t verify your pairing. Open Settings, then Phone control to pair again."
++                        problem = "C3 Phone couldn’t verify your pairing. Open Settings, then Phone control to pair again."
+                     case .developerModeDisabled: problem = "Turn on Developer Mode in Settings under Privacy & Security."
+                     case .deviceLocked: problem = "Unlock this iPhone and try again."
+-                    default: problem = "Skydive couldn’t reach this iPhone. Check Wi-Fi and tap Start to retry."
++                    default: problem = "C3 Phone couldn’t reach this iPhone. Check Wi-Fi and tap Start to retry."
+                     }
+                 }
+@@ -143,5 +141,5 @@ struct GlideHome: View {
+             let compact = geo.size.height < 690 || textSize >= .xxLarge
+             let content = VStack(spacing:0) {
+-                HStack(spacing:7) { Image("SkydiveMark").resizable().frame(width:23,height:23); Text("Skydive") }.font(.title2.bold()).padding(.top,compact ? 16 : 26)
++                HStack(spacing:7) { Image(systemName:"iphone.gen3").foregroundStyle(blue); Text("C3 Phone") }.font(.title2.bold()).padding(.top,compact ? 16 : 26)
+                     .frame(maxWidth:.infinity)
+                     .overlay(alignment:.topLeading) {
+@@ -230,5 +228,5 @@ struct GlideHome: View {
+                         Capsule().fill(LinearGradient(colors:live.active
+                             ? [Color(red:0.85,green:0.17,blue:0.23),Color(red:0.72,green:0.08,blue:0.17)]
+-                            : [Color(red:0.07,green:0.42,blue:0.92),blue,Color(red:0.18,green:0.23,blue:0.78)],
++                            : [Color(red:0.08,green:0.46,blue:0.41),blue,Color(red:0.06,green:0.30,blue:0.28)],
+                             startPoint:.topLeading,endPoint:.bottomTrailing))
+                             .overlay(Capsule().strokeBorder(.white.opacity(0.24),lineWidth:1))
+@@ -259,5 +257,5 @@ struct GlideHome: View {
+         }
+         .multilineTextAlignment(.center).foregroundStyle(ink).tint(blue)
+-        .background(LinearGradient(colors:[Color(red:0.88,green:0.94,blue:1),Color(red:0.98,green:0.99,blue:1)],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
++        .background(LinearGradient(colors:[Color(red:0.87,green:0.96,blue:0.94),Color(red:0.98,green:0.99,blue:1)],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
+         .preferredColorScheme(.light)
+         .sensoryFeedback(.impact(weight:.light,intensity:0.75),trigger:live.connected) { was, now in !was && now }
+@@ -273,5 +271,5 @@ struct GlideHome: View {
+                     Text(verbatim:live.note?.text ?? "").privacySensitive()
+                         .frame(maxWidth:.infinity,alignment:.leading).padding()
+-                }.navigationTitle("Skydive").navigationBarTitleDisplayMode(.inline)
++                }.navigationTitle("C3 Phone").navigationBarTitleDisplayMode(.inline)
+                     .toolbar { Button("Done") { showReply = false } }
+                     .safeAreaInset(edge:.bottom) {
+@@ -317,8 +315,8 @@ struct GlideHome: View {
+         }
+         .alert("Share screen and microphone?",isPresented:$share) {
+-            Button("Start listening") { shareConsent = true; startSession() }
++            Button("Start listening") { startSession() }
+             Button("Cancel",role:.cancel) {}
+         } message: {
+-            Text("When you tap Start or run the Start Skydive shortcut, your screen and microphone, including visible notifications, will stream to OpenAI. Sharing continues when you return here until you tap Pause or Stop.")
++            Text("OpenAI will receive your screen, notifications and microphone audio until you pause or stop. The assistant can tap, swipe and type across apps.\n\n" + C3NetworkNotice.warning)
+         }
+         .onChange(of:SkydiveLaunch.shared.pending,initial:true) { _,_ in handleShortcut() }
+@@ -337,5 +335,5 @@ private struct SkydiveSettings: View {
+     let diagnostics: GlideDiagnostics
+     @Environment(\.dismiss) private var dismiss
+-    @AppStorage("skydive.shareConsent.v2") private var consent = false
++    @State private var confirmCheck = false
+     @AppStorage("launch.disabled") private var launchDisabled = false
+     @AppStorage("launch.alarmRoutine") private var alarmRoutine = false
+@@ -375,8 +373,8 @@ private struct SkydiveSettings: View {
+                                 Text("1. Open iPhone Settings and choose Action Button.")
+                                 Text("2. Swipe to Shortcut, then tap Choose a Shortcut.")
+-                                Text("3. Search for Start Skydive and select it.")
++                                Text("3. Search for Start C3 Phone and select it.")
+                             }
+                             Section {
+-                                Text("Press and hold the Action Button to open Skydive. Unlock your iPhone if asked.")
++                                Text("Press and hold the Action Button to open C3 Phone. Unlock your iPhone if asked.")
+                                 Text("Once set up, this starts sharing your screen and microphone with OpenAI. Your sharing confirmation setting still applies.")
+                             }
+@@ -404,5 +402,5 @@ private struct SkydiveSettings: View {
+                 ReplyPreferences()
+                 Section {
+-                    Button { checkingPhone = true } label: {
++                    Button { confirmCheck = true } label: {
+                         HStack {
+                             Label("Test phone control",systemImage:"checkmark.circle")
+@@ -418,11 +416,4 @@ private struct SkydiveSettings: View {
+                 }
+                 if account.signedIn {
+-                    if consent {
+-                        Section {
+-                            Button("Ask before sharing next time") { consent = false }
+-                        } footer: {
+-                            Text("Start session shares your screen and microphone with OpenAI until you pause or stop.")
+-                        }
+-                    }
+                     Section {
+                         Button("Sign out",role:.destructive) { confirmSignOut = true }
+@@ -432,5 +423,5 @@ private struct SkydiveSettings: View {
+                     let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "—"
+                     let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "—"
+-                    LabeledContent("Skydive",value:"\(version) (build \(build))")
++                    LabeledContent("C3 Phone",value:"\(version) (build \(build))")
+                 } footer: {
+                     Text("An unofficial client for personal use.")
+@@ -438,4 +429,10 @@ private struct SkydiveSettings: View {
+             }
+             .disabled(checkingPhone)
++            .alert("Test phone control?", isPresented: $confirmCheck) {
++                Button("Test") { checkingPhone = true }
++                Button("Cancel", role: .cancel) {}
++            } message: {
++                Text(C3NetworkNotice.warning)
++            }
+             .interactiveDismissDisabled(checkingPhone)
+             .task(id:checkingPhone) { if checkingPhone { await runPhoneCheck() } }
+@@ -448,7 +445,7 @@ private struct SkydiveSettings: View {
+                 }
+             }
+-            .confirmationDialog("Sign out of Skydive?",isPresented:$confirmSignOut,titleVisibility:.visible) {
++            .confirmationDialog("Sign out of C3 Phone?",isPresented:$confirmSignOut,titleVisibility:.visible) {
+                 Button("Sign out",role:.destructive) {
+-                    do { try account.logout(); consent = false; dismiss() }
++                    do { try account.logout(); dismiss() }
+                     catch { logoutError = true }
+                 }
+diff --git i/Examples/CellUseDemo/GlideReconnect.swift w/Examples/CellUseDemo/GlideReconnect.swift
+index ae1d901..89db26a 100644
+--- i/Examples/CellUseDemo/GlideReconnect.swift
++++ w/Examples/CellUseDemo/GlideReconnect.swift
+@@ -28,5 +28,5 @@ enum GlideReconnectError: Error {
+         if hasSession || connecting || discoveryActive { await stop() }
+         try Task.checkCancellation()
+-        do { try await localConnection.connect(displayName:"Skydive") }
++        do { try await localConnection.connect(displayName:"C3 Phone") }
+         catch { try Task.checkCancellation(); throw GlideReconnectError.tunnel }
+         try Task.checkCancellation()
+diff --git i/Examples/CellUseDemo/PhoneSetup.swift w/Examples/CellUseDemo/PhoneSetup.swift
+index 20086c3..4958f9f 100644
+--- i/Examples/CellUseDemo/PhoneSetup.swift
++++ w/Examples/CellUseDemo/PhoneSetup.swift
+@@ -15,4 +15,6 @@ struct PhoneSetup: View {
+     @State private var openSettings = false
+     @State private var retryPair = false
++    @State private var confirmVPN = false
++    @State private var requestedPair = false
+     @State private var tools = false
+
+@@ -31,6 +33,6 @@ struct PhoneSetup: View {
+     private var title: String {
+         switch stage {
+-        case .welcome: returning ? "Reconnect your iPhone" : "Give Skydive control"
+-        case .starting: "Setting up Skydive"
++        case .welcome: returning ? "Reconnect your iPhone" : "Give C3 Phone control"
++        case .starting: "Setting up C3 Phone"
+         case .pair: "Pair this iPhone"
+         case .pairing: model.pairingCode != nil ? "Your pairing code" : "Preparing your code"
+@@ -43,5 +45,5 @@ struct PhoneSetup: View {
+     private var detail: String {
+         switch stage {
+-        case .welcome: return returning ? "Skydive will use your saved pairing. Keep your iPhone unlocked and Wi-Fi on." : "Skydive needs a local connection to see your screen and tap for you. You choose when to share with OpenAI."
++        case .welcome: return returning ? "C3 Phone will use your saved pairing. Keep your iPhone unlocked and Wi-Fi on." : "C3 Phone needs a local connection to see your screen and tap for you. You choose when to share with OpenAI."
+         case .starting: return "Allow the requests from iOS. You may need to enter your iPhone passcode."
+         case .pair: return "You’ll make a quick visit to Settings. Read the steps first so you know where to go."
+@@ -49,5 +51,5 @@ struct PhoneSetup: View {
+             return model.pairingCode == nil ? "Stay here until your six-digit code appears." : "Remember these digits before you switch to Settings. Only enter them on this iPhone."
+         case .choose: return "Choose only the iPhone you’re holding."
+-        case .finding: return "Keep Wi-Fi on and hold your phone upright. Skydive is checking the screen and touch controls."
++        case .finding: return "Keep Wi-Fi on and hold your phone upright. C3 Phone is checking the screen and touch controls."
+         case .ready: return "Your iPhone is connected. Screen sharing with OpenAI starts only when you start a live session."
+         case .failed: return issue
+@@ -117,4 +119,10 @@ struct PhoneSetup: View {
+             }
+         }
++        .alert("Connect C3 Phone?", isPresented: $confirmVPN) {
++            Button("Connect") { connectPhone(forcePair: requestedPair) }
++            Button("Cancel", role: .cancel) {}
++        } message: {
++            Text(C3NetworkNotice.warning)
++        }
+         .interactiveDismissDisabled(busy)
+         .onAppear {
+@@ -144,6 +152,6 @@ struct PhoneSetup: View {
+         case .welcome, .starting:
+             VStack(spacing:18) {
+-                item("network","Local network","Tap Allow so Skydive can find this iPhone.")
+-                item("shield","VPN configuration","Tap Allow to connect Skydive to this phone. This can replace another active VPN. Your regular internet traffic stays outside Skydive.")
++                item("network","Local network","Tap Allow so C3 Phone can find this iPhone.")
++                item("shield","VPN configuration","Tap Allow to connect C3 Phone to this phone. This can replace another active VPN. Your regular internet traffic stays outside C3 Phone.")
+             }.card()
+         case .pair, .pairing:
+@@ -155,6 +163,6 @@ struct PhoneSetup: View {
+             VStack(spacing:18) {
+                 item("1.circle.fill","Open Settings","Go to Privacy & Security → Developer Mode.")
+-                item("2.circle.fill","Tap Pair with Skydive","If asked, enter your iPhone passcode first.")
+-                item("3.circle.fill","Enter Skydive’s six digits","Return to Skydive after pairing. If you forget the code, switch back here to read it again.")
++                item("2.circle.fill","Tap Pair with C3 Phone","If asked, enter your iPhone passcode first.")
++                item("3.circle.fill","Enter C3 Phone’s six digits","Return to C3 Phone after pairing. If you forget the code, switch back here to read it again.")
+             }.card()
+             if stage == .pairing && model.pairingCode != nil {
+@@ -175,6 +183,6 @@ struct PhoneSetup: View {
+         case .ready:
+             VStack(spacing:16) {
+-                item("checkmark.circle.fill","Screen connected","Skydive can see this iPhone locally.")
+-                item("hand.tap.fill","Touch controls ready","Return to Skydive during a live session to stop it.")
++                item("checkmark.circle.fill","Screen connected","C3 Phone can see this iPhone locally.")
++                item("hand.tap.fill","Touch controls ready","Return to C3 Phone during a live session to stop it.")
+             }.card()
+         default: EmptyView()
+@@ -198,5 +206,5 @@ struct PhoneSetup: View {
+         case .ready: primary("Done") { dismiss() }
+         case .failed:
+-            if openSettings { Button("Open Skydive settings") { UIApplication.shared.open(URL(string:UIApplication.openSettingsURLString)!) } }
++            if openSettings { Button("Open C3 Phone settings") { UIApplication.shared.open(URL(string:UIApplication.openSettingsURLString)!) } }
+             primary(retryPair ? "Pair again" : "Try again") { begin(forcePair:retryPair) }
+         default: EmptyView()
+@@ -219,4 +227,9 @@ struct PhoneSetup: View {
+
+     private func begin(forcePair:Bool = false) {
++        requestedPair = forcePair
++        confirmVPN = true
++    }
++
++    private func connectPhone(forcePair: Bool) {
+         stage = .starting
+         openSettings = false
+@@ -225,7 +238,7 @@ struct PhoneSetup: View {
+             if model.hasSession || model.agentRun != nil || model.initialized { await model.stop() }
+             guard !Task.isCancelled else { return }
+-            do { try await model.localConnection.connect(displayName:"Skydive") }
++            do { try await model.localConnection.connect(displayName:"C3 Phone") }
+             catch {
+-                if !Task.isCancelled { fail("Allow Skydive to add a VPN configuration. If another VPN is active, pause it first.") }
++                if !Task.isCancelled { fail("Allow C3 Phone to add a VPN configuration. If another VPN is active, pause it first.") }
+                 return
+             }
+@@ -233,5 +246,5 @@ struct PhoneSetup: View {
+             await model.prepare()
+             guard !Task.isCancelled else { return }
+-            guard model.initialized else { fail("Turn on Wi-Fi and allow Local Network in Skydive’s settings.",settings:true); return }
++            guard model.initialized else { fail("Turn on Wi-Fi and allow Local Network in C3 Phone’s settings.",settings:true); return }
+             model.startDiscovery()
+             if forcePair || model.devices.isEmpty { stage = .pair }
+@@ -259,5 +272,5 @@ struct PhoneSetup: View {
+             guard !Task.isCancelled else { return }
+             guard model.pairedNow, let selected = model.justPairedDevice else {
+-                explain("Pairing didn’t finish. Start again, select Skydive in Developer Mode and enter the new code promptly.",pair:true)
++                explain("Pairing didn’t finish. Start again, select C3 Phone in Developer Mode and enter the new code promptly.",pair:true)
+                 return
+             }
+@@ -281,5 +294,5 @@ struct PhoneSetup: View {
+         if model.hasSession || model.connecting { await model.stop() }
+         guard !Task.isCancelled else { return }
+-        explain("Skydive couldn’t reach this iPhone. Keep Wi-Fi on, unlock your phone and check Local Network in Skydive’s settings.",settings:true)
++        explain("C3 Phone couldn’t reach this iPhone. Keep Wi-Fi on, unlock your phone and check Local Network in C3 Phone’s settings.",settings:true)
+     }
+
+@@ -290,5 +303,5 @@ struct PhoneSetup: View {
+     private func explain(_ fallback:String,settings:Bool = false,pair:Bool = false) {
+         switch model.lastFailure {
+-        case .localNetworkDenied: fail("Turn on Local Network for Skydive, then come back and try again.",settings:true)
++        case .localNetworkDenied: fail("Turn on Local Network for C3 Phone, then come back and try again.",settings:true)
+         case .developerModeDisabled: fail("Open Settings → Privacy & Security → Developer Mode. Turn it on and follow the restart instructions.")
+         case .deviceLocked: fail("Unlock this iPhone and try again.")
+@@ -297,5 +310,5 @@ struct PhoneSetup: View {
+             fail("Reconnect your iPhone to Xcode on your Mac once to prepare it for control, then try again.")
+         case .needsPairing,.pairingTimedOut,.pairingRejected,.incorrectPairingCode,.corruptPairingRecord,.peerAuthenticationFailed:
+-            fail("Start pairing again. Select Skydive in Developer Mode and enter the latest code.",pair:true)
++            fail("Start pairing again. Select C3 Phone in Developer Mode and enter the latest code.",pair:true)
+         case .decoderFailed,.mediaStalled: fail("Hold this iPhone upright, unlock it and try again.")
+         default: fail(fallback,settings:settings,pair:pair)
+diff --git i/Examples/CellUseDemo/StartSkydiveIntent.swift w/Examples/CellUseDemo/StartSkydiveIntent.swift
+index 5d98efe..b61101a 100644
+--- i/Examples/CellUseDemo/StartSkydiveIntent.swift
++++ w/Examples/CellUseDemo/StartSkydiveIntent.swift
+@@ -18,6 +18,6 @@ import Observation
+
+ struct StartSkydiveIntent: AppIntent {
+-    static let title: LocalizedStringResource = "Start Skydive"
+-    static let description = IntentDescription("Open Skydive and start sharing your screen and microphone with OpenAI using your sharing preferences.")
++    static let title: LocalizedStringResource = "Start C3 Phone"
++    static let description = IntentDescription("Open C3 Phone and ask for permission to share your screen and microphone with OpenAI.")
+     static var supportedModes: IntentModes { .foreground(.immediate) }
+     static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+@@ -34,5 +34,5 @@ struct SkydiveShortcuts: AppShortcutsProvider {
+             "Start \(.applicationName)",
+             "Start a session in \(.applicationName)"
+-        ], shortTitle: "Start Skydive", systemImageName: "waveform")
++        ], shortTitle: "Start C3 Phone", systemImageName: "waveform")
+     }
+ }
+diff --git i/Examples/SharedBrand/SkydiveEmblem.swift w/Examples/SharedBrand/SkydiveEmblem.swift
+index a9a678e..c51d8be 100644
+--- i/Examples/SharedBrand/SkydiveEmblem.swift
++++ w/Examples/SharedBrand/SkydiveEmblem.swift
+@@ -1,6 +1,4 @@
+ import SwiftUI
+
+-/// Clip the rendered artwork to the original vector silhouette. Fill the
+-/// mark's negative space so the dark cursor remains visible at small sizes.
+ struct SkydiveEmblem: View {
+     let size: CGFloat
+@@ -11,12 +9,6 @@ struct SkydiveEmblem: View {
+             .resizable()
+             .frame(width:size,height:size)
+-            .scaleEffect(compact ? 1.185 : 1.235)
+-            .mask {
+-                ZStack {
+-                    Image("SkydiveMark").resizable()
+-                    Circle().frame(width:size*0.49,height:size*0.49)
+-                }.frame(width:size,height:size)
+-            }
+-            .accessibilityLabel("Skydive")
++            .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
++            .accessibilityLabel("C3 Phone")
+     }
+ }
+diff --git i/Examples/SkydiveActivity/SkydiveWidget.swift w/Examples/SkydiveActivity/SkydiveWidget.swift
+index dcc9d8a..5fae599 100644
+--- i/Examples/SkydiveActivity/SkydiveWidget.swift
++++ w/Examples/SkydiveActivity/SkydiveWidget.swift
+@@ -31,5 +31,5 @@ private struct Badge: View {
+                 VStack(alignment:.leading,spacing:3) {
+                     HStack(spacing:6) {
+-                        Text("Skydive").font(.headline)
++                        Text("C3 Phone").font(.headline)
+                         if let note = context.state.feedbackNote, note.needsAlert {
+                             Text(context.state.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+@@ -53,5 +53,5 @@ private struct Badge: View {
+                 DynamicIslandExpandedRegion(.center) {
+                     VStack(spacing:3) {
+-                        Text("Skydive").font(.headline)
++                        Text("C3 Phone").font(.headline)
+                         Text(context.state.title).font(.caption).foregroundStyle(.secondary)
+                     }
+diff --git i/Scripts/build-macos.sh w/Scripts/build-macos.sh
+index 0a6343c..84e6500 100644
+--- i/Scripts/build-macos.sh
++++ w/Scripts/build-macos.sh
+@@ -19,13 +19,13 @@ rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-appl
+ bash Scripts/build-glide-pairing.sh
+ xcodegen generate --spec project.yml
+-xcodebuild -resolvePackageDependencies -project CellUseDemo.xcodeproj -scheme CellUseDemo
++xcodebuild -resolvePackageDependencies -project C3Phone.xcodeproj -scheme C3Phone
+ # This compiles the actual device target without importing any signing credentials.
+-xcodebuild -project CellUseDemo.xcodeproj -scheme CellUseDemo \
++xcodebuild -project C3Phone.xcodeproj -scheme C3Phone \
+   -skipMacroValidation \
+   -configuration Debug -destination 'generic/platform=iOS' \
+   -derivedDataPath .build/DerivedData CODE_SIGNING_ALLOWED=NO build
+-echo 'Unsigned device app: .build/DerivedData/Build/Products/Debug-iphoneos/CellUseDemo.app'
++echo 'Unsigned device app: .build/DerivedData/Build/Products/Debug-iphoneos/C3Phone.app'
+ python3 Scripts/package-unsigned.py
+-echo 'For installation, open CellUseDemo.xcodeproj and select your signing team and connected iPhone.'
++echo 'For installation, open C3Phone.xcodeproj and select your signing team and connected iPhone.'
+ # Run integration tests after packaging so a failed host-only diagnostic can be
+ # investigated on the phone. Failure still fails this script and the CI job.
+diff --git i/Scripts/package-unsigned.py w/Scripts/package-unsigned.py
+index 5e131b6..9c14681 100644
+--- i/Scripts/package-unsigned.py
++++ w/Scripts/package-unsigned.py
+@@ -6,10 +6,10 @@ from pathlib import Path
+
+ root = Path(__file__).resolve().parents[1]
+-app = root / ".build/DerivedData/Build/Products/Debug-iphoneos/CellUseDemo.app"
+-if not app.is_dir() or not (app / "CellUseDemo").is_file():
+-    raise SystemExit("Compiled CellUseDemo.app not found; run the macOS build first.")
++app = root / ".build/DerivedData/Build/Products/Debug-iphoneos/C3Phone.app"
++if not app.is_dir() or not (app / "C3Phone").is_file():
++    raise SystemExit("Compiled C3Phone.app not found; run the macOS build first.")
+ # DeviceHub used dlopen, so checking only linked frameworks misses regressions.
+ # Xcode may put the app code in a debug dylib instead of the main executable.
+-for binary in [app / "CellUseDemo", *app.glob("*.dylib")]:
++for binary in [app / "C3Phone", *app.glob("*.dylib")]:
+     data = binary.read_bytes()
+     if b"AVConference.framework/" in data or b"DHAVConferenceReceiver" in data:
+@@ -18,5 +18,5 @@ output = root / ".build/cell-use-demo-unsigned.ipa"
+ with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+     for path in sorted(app.rglob("*")):
+-        name = "Payload/CellUseDemo.app/" + path.relative_to(app).as_posix()
++        name = "Payload/C3Phone.app/" + path.relative_to(app).as_posix()
+         if path.is_symlink():
+             info = zipfile.ZipInfo(name)

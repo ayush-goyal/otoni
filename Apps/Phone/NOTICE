@@ -1,0 +1,10 @@
+cell-use
+Copyright 2026 Raynan Wuyep and cell-use contributors.
+
+Original project code is licensed under the Apache License, Version 2.0.
+Third-party components retain their own licenses and copyright notices.
+See THIRD_PARTY_NOTICES.md and Licenses/.
+
+C3 Phone, adapted from anandx/skydive-ios (7203969d2e96a66694d8baa9103a905881eb4089).
+C3 contributors modified app identity, artwork, project and packaging, connection
+prompts, and screen and microphone consent. No endorsement by Apple or OpenAI.

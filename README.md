@@ -14,6 +14,8 @@ Use a trackpad, type, switch displays or talk to Skydive while you watch your Ma
 
 C3 is an independent fork by **Marcus Gibson**, based on [Otoni](https://github.com/ayush-goyal/otoni) by **Ayush Goyal and the Otoni contributors**. The original MIT copyright notice and Git history are preserved.
 
+**[C3 Phone](Apps/Phone/README.md)** is a separate experimental iPhone voice-control target based on Skydive iOS, distributed under Apache 2.0. Its local VPN can disconnect Tailscale.
+
 ## Use Safari on your iPhone
 
 This experimental browser client skips the iOS build. You still need the C3 Mac host. On the Mac, install macOS 26+, Xcode 26+ and Node.js 24+. Install [Tailscale](https://tailscale.com/docs/reference/tailscale-cli/serve) on both devices. Connect both devices to the same tailnet. Reserve HTTPS port 8443 on this Mac for C3.
