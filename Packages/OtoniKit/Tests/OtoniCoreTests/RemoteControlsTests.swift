@@ -78,3 +78,22 @@ extension RemoteControlsTests {
         XCTAssertEqual(keys.take(.named(.return)), RemoteKey.enter.event)
     }
 }
+
+extension RemoteControlsTests {
+    func testLaptopKeyboardModifiersAndSymbols() {
+        var keys = LaptopKeys()
+        keys.toggle(.command)
+        keys.toggle(.shift)
+        XCTAssertEqual(keys.label("p"), "P")
+        XCTAssertEqual(keys.press(.character("p")), RemoteKey.palette.event)
+        XCTAssertEqual(keys.press(.named(.tab)), RemoteKey.tab.event)
+        keys.toggle(.control)
+        keys.toggle(.control)
+        XCTAssertEqual(keys.press(.named(.return)), RemoteKey.enter.event)
+        keys.toggle(.shift)
+        XCTAssertEqual(keys.label("["), "{")
+        XCTAssertEqual(keys.label("/"), "?")
+        XCTAssertEqual(keys.press(.character("/")), .key(key: .character("/"), modifiers: [.shift]))
+        XCTAssertEqual(keys.label("/"), "/")
+    }
+}

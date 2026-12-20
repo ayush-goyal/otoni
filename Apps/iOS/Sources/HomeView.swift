@@ -96,6 +96,8 @@ struct SessionHome: View {
     @State private var fullscreen = false
     /// Full screen was entered by rotating to landscape, so rotating back exits it.
     @State private var byRotation = false
+    @State private var horizontalFold = false
+    @State private var byFold = false
     @State private var pasteLink = false
     @State private var scanning = false
     @State private var link = ""
@@ -120,8 +122,12 @@ struct SessionHome: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             dock
         }
-        .fullScreenCover(isPresented: $fullscreen, onDismiss: { byRotation = false }) {
-            FullscreenView(connection: connection, audio: audio, pointer: $pointer, trackpad: $fullscreenTrackpad, exitOnPortrait: byRotation)
+        .onGeometryChange(for: Bool.self) { $0.laptopDivision != nil } action: { folded in
+            horizontalFold = folded
+            if folded { enterByFold() }
+        }
+        .fullScreenCover(isPresented: $fullscreen, onDismiss: { byRotation = false; byFold = false }) {
+            FullscreenView(connection: connection, audio: audio, pointer: $pointer, trackpad: $fullscreenTrackpad, exitOnPortrait: byRotation, exitOnUnfold: byFold)
                 .environmentObject(model)
         }
         .pairingLinkAlert(isPresented: $pasteLink, link: $link)
@@ -138,7 +144,10 @@ struct SessionHome: View {
                 pointer = RemotePointer()
             }
             sync()
-            if phase == .streaming && verticalSizeClass == .compact { enterByRotation() }
+            if phase == .streaming {
+                if horizontalFold { enterByFold() }
+                else if verticalSizeClass == .compact { enterByRotation() }
+            }
         }
         .onChange(of: connection.voice) { _, v in
             guard !isPreview else { return }
@@ -151,8 +160,14 @@ struct SessionHome: View {
         }
         .onChange(of: verticalSizeClass) { _, c in
             // iPhone landscape = compact height: go full screen like a video player.
-            if c == .compact { enterByRotation() } else if fullscreen, byRotation { fullscreen = false }
+            if c == .compact { enterByRotation() } else if fullscreen, byRotation, !horizontalFold { fullscreen = false }
         }
+    }
+
+    private func enterByFold() {
+        guard canGoFullscreen, !fullscreen, !scanning, !pasteLink else { return }
+        byFold = true
+        fullscreen = true
     }
 
     private func enterByRotation() {

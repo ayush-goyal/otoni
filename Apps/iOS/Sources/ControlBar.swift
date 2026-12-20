@@ -617,3 +617,94 @@ struct StopButton: View {
         .transition(.opacity)
     }
 }
+
+/// The lower panel of a horizontally folded Duo. Each tap goes straight to
+/// the focused Mac app without summoning a second software keyboard.
+struct LaptopKeyboard: View {
+    let active: Bool
+    let send: (InputEvent) -> Void
+    @State private var keys = LaptopKeys()
+
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 4) {
+                special("Esc", .escape)
+                characters("1234567890-=")
+                special("⌫", .delete)
+            }
+            HStack(spacing: 4) {
+                special("Tab", .tab)
+                characters("qwertyuiop[]\\")
+            }
+            HStack(spacing: 4) {
+                modifierKey("Ctrl", .control)
+                characters("asdfghjkl;'")
+                special("Enter", .return, accent: true)
+            }
+            HStack(spacing: 4) {
+                modifierKey("Shift", .shift)
+                characters("zxcvbnm,./")
+                special("↑", .up)
+                special("Del", .forwardDelete)
+            }
+            HStack(spacing: 4) {
+                characters("`")
+                modifierKey("Opt", .option)
+                modifierKey("⌘", .command)
+                special("Space", .space)
+                    .containerRelativeFrame(.horizontal) { length, _ in length * 0.33 }
+                special("←", .left)
+                special("↓", .down)
+                special("→", .right)
+            }
+        }
+        .disabled(!active)
+        .opacity(active ? 1 : 0.45)
+        .onChange(of: active) { _, value in if !value { keys = LaptopKeys() } }
+    }
+
+    private func characters(_ text: String) -> some View {
+        ForEach(Array(text), id: \.self) { character in
+            cap(keys.label(character)) { press(.character(String(character))) }
+        }
+    }
+
+    private func special(_ title: String, _ name: KeyName.Named, accent: Bool = false) -> some View {
+        cap(title, function: true, accent: accent) { press(.named(name)) }
+            .accessibilityLabel(name == .return ? "Enter" : name.rawValue.capitalized)
+    }
+
+    private func modifierKey(_ title: String, _ modifier: OtoniCore.Modifier) -> some View {
+        let selected = keys.modifiers.contains(modifier)
+        return cap(title, function: true, accent: selected) {
+            keys.toggle(modifier)
+        }
+        .accessibilityLabel(modifier.rawValue.capitalized)
+        .accessibilityValue(selected ? "On for next key" : "Off")
+    }
+
+    private func press(_ name: KeyName) {
+        guard active else { return }
+        send(keys.press(name))
+    }
+
+    private func cap(_ title: String, function: Bool = false, accent: Bool = false,
+                     action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tap(.light)
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: title.count > 1 ? 14 : 20, weight: .medium, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .padding(.horizontal, 2)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .foregroundStyle(accent ? Color.black : Color.white)
+                .background(accent ? Palette.mint : Color.white.opacity(function ? 0.12 : 0.21),
+                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

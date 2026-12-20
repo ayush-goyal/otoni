@@ -111,3 +111,27 @@ public struct QuickKeyState {
         return .key(key: key, modifiers: control ? [.control] : [])
     }
 }
+
+/// One-shot modifiers keep the Mac from retaining a held key across posture changes.
+public struct LaptopKeys {
+    public private(set) var modifiers: [Modifier] = []
+    public init() {}
+
+    public mutating func toggle(_ modifier: Modifier) {
+        if let i = modifiers.firstIndex(of: modifier) { modifiers.remove(at: i) }
+        else { modifiers.append(modifier) }
+    }
+
+    public mutating func press(_ key: KeyName) -> InputEvent {
+        defer { modifiers.removeAll() }
+        return .key(key: key, modifiers: modifiers)
+    }
+
+    public func label(_ character: Character) -> String {
+        guard modifiers.contains(.shift) else { return String(character) }
+        let plain = Array("1234567890-=[]\\;',./`")
+        let shifted = Array("!@#$%^&*()_+{}|:\"<>?~")
+        if let index = plain.firstIndex(of: character) { return String(shifted[index]) }
+        return String(character).uppercased()
+    }
+}

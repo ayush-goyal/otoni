@@ -8,6 +8,8 @@ struct FullscreenView: View {
     @Binding var pointer: RemotePointer
     @Binding var trackpad: Bool
     var exitOnPortrait = false
+    var exitOnUnfold = false
+    @State private var division: CGRect?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
@@ -40,7 +42,7 @@ struct FullscreenView: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             ZStack {
                 RemoteScreenView(track: connection.videoTrack, image: connection.glanceImage,
@@ -53,54 +55,70 @@ struct FullscreenView: View {
                 if trackpad && enabled && !typing { pad }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea()
+            .clipped()
+            .ignoresSafeArea(division == nil ? .all : [], edges: .all)
+            .frame(height: division.map { max(0, $0.minY - 4) })
 
             VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                if typing {
-                    VStack(spacing: 4) {
-                        if draft.utf8.count > 4096 {
-                            Text("Send up to 4 KB at a time.").font(.footnote)
-                        }
-                        HStack(spacing: 4) {
-                            if audio.expanded {
-                                tool("mic.fill", "Stop talking", active: true) { audio.toggle() }
+                if let division {
+                    laptopDeck
+                        .padding(.top, division.maxY + 4)
+                } else {
+                    Spacer(minLength: 0)
+                    if typing {
+                        VStack(spacing: 4) {
+                            if draft.utf8.count > 4096 {
+                                Text("Send up to 4 KB at a time.").font(.footnote)
                             }
-                            MacTextEntry(draft: $draft, focused: $keyboardFocused, send: sendKey,
-                                         closeEntry: { typing = false })
-                                .task {
-                                    await Task.yield()
-                                    if !Task.isCancelled && canType { keyboardFocused = true }
+                            HStack(spacing: 4) {
+                                if audio.expanded {
+                                    tool("mic.fill", "Stop talking", active: true) { audio.toggle() }
                                 }
+                                MacTextEntry(draft: $draft, focused: $keyboardFocused, send: sendKey,
+                                             closeEntry: { typing = false })
+                                    .task {
+                                        await Task.yield()
+                                        if !Task.isCancelled && canType { keyboardFocused = true }
+                                    }
+                            }
                         }
-                    }
-                    .padding(6)
-                    .frame(maxWidth: 620)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-                    .padding(6)
-                } else if !collapsed || audio.expanded || working || audio.voiceError != nil {
-                    let alongside = verticalSizeClass == .compact && !audio.expanded
-                        && audio.voiceError == nil && !working && connection.voice?.available == true
-                    let layout = alongside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 4))
-                    layout {
-                        ControlBar(connection: connection, audio: audio, preview: preview, compact: true)
-                            .frame(maxWidth: alongside ? 178 : 560)
-                        if !collapsed && !working {
-                            FullscreenKeys(active: canType, openKeyboard: {
-                                releaseDrag()
-                                typing = true
-                            }, send: sendKey)
-                            .padding(.horizontal, 6)
+                        .padding(6)
+                        .frame(maxWidth: 620)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                        .padding(6)
+                    } else if !collapsed || audio.expanded || working || audio.voiceError != nil {
+                        let alongside = verticalSizeClass == .compact && !audio.expanded
+                            && audio.voiceError == nil && !working && connection.voice?.available == true
+                        let layout = alongside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 4))
+                        layout {
+                            ControlBar(connection: connection, audio: audio, preview: preview, compact: true)
+                                .frame(maxWidth: alongside ? 178 : 560)
+                            if !collapsed && !working {
+                                FullscreenKeys(active: canType, openKeyboard: {
+                                    releaseDrag()
+                                    typing = true
+                                }, send: sendKey)
+                                .padding(.horizontal, 6)
+                            }
                         }
+                        .padding(.bottom, 4)
                     }
-                    .padding(.bottom, 4)
                 }
             }
         }
         // Keep the toolbar in the safe area, independent of the video and key row widths.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .overlay(alignment: .top) {
-            if !typing { toolbar }
+            if !typing && division == nil { toolbar }
+        }
+        .onGeometryChange(for: CGRect?.self) { $0.laptopDivision } action: { fold in
+            let wasFolded = division != nil
+            division = fold
+            guard wasFolded != (fold != nil) else { return }
+            releaseDrag()
+            typing = false
+            keyboardFocused = false
+            if wasFolded && exitOnUnfold { dismiss() }
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -118,12 +136,40 @@ struct FullscreenView: View {
         .onDisappear { releaseDrag() }
         .onChange(of: verticalSizeClass) { _, c in
             releaseDrag()
-            if c == .regular, exitOnPortrait { dismiss() }
+            if c == .regular, division == nil, exitOnPortrait { dismiss() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            if exitOnPortrait, UIDevice.current.orientation == .portrait { dismiss() }
+            if exitOnPortrait, division == nil, UIDevice.current.orientation == .portrait { dismiss() }
         }
         .onChange(of: connection.phase) { _, p in if p != .streaming && !preview { dismiss() } }
+    }
+
+    private var laptopDeck: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                tool("xmark", "Exit full screen") { dismiss() }
+                Picker("Pointer mode", selection: $trackpad) {
+                    Text("Tap to click").tag(false)
+                    Text("Trackpad").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 220)
+                if trackpad {
+                    tool("scope", "Precision mode", active: precision) { precision.toggle() }
+                }
+                Spacer(minLength: 0)
+                if working { StopButton(connection: connection, compact: true) }
+                if connection.voice?.available == true {
+                    tool(audio.expanded ? "mic.fill" : "mic", audio.expanded ? "Mute" : "Talk",
+                         active: audio.expanded) { audio.toggle() }
+                }
+            }
+            LaptopKeyboard(active: canType, send: sendKey)
+        }
+        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color(white: 0.075))
     }
 
     private func sendKey(_ event: InputEvent) {
@@ -239,5 +285,22 @@ struct FullscreenView: View {
     private func releaseDrag() {
         let events = pointer.setDragging(false)
         if !preview { events.forEach { connection.send($0) } }
+    }
+}
+
+// Active horizontal divisions are supplied only while the inner display is folded.
+// Use the local frame so safe-area insets and an off-center hinge are respected.
+extension GeometryProxy {
+    var laptopDivision: CGRect? {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            return reservedRegions(kind: .division).first { region in
+                let rect = region.frame
+                return region.isActive && rect.width > rect.height &&
+                    rect.width >= size.width * 0.5 && rect.minY > 0 && rect.maxY < size.height
+            }?.frame
+        }
+        #endif
+        return nil
     }
 }
