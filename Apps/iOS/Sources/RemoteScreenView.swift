@@ -127,6 +127,21 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
         }
     }
 
+    func follow(_ point: CGPoint) {
+        guard !scroll.isZooming, !scroll.isDragging, !scroll.isDecelerating,
+              content.bounds.width > 0, content.bounds.height > 0 else { return }
+        let scale = scroll.zoomScale > 1.01 ? scroll.zoomScale : 1.8
+        let w = bounds.width / scale, h = bounds.height / scale
+        let x = point.x * content.bounds.width, y = point.y * content.bounds.height
+        if scroll.zoomScale > 1.01 {
+            let visible = scroll.convert(scroll.bounds, to: content)
+            if visible.insetBy(dx: w * 0.18, dy: h * 0.22).contains(CGPoint(x: x, y: y)) { return }
+        }
+        scroll.zoom(to: CGRect(x: max(0, min(x - w / 2, content.bounds.width - w)),
+                               y: max(0, min(y - h / 2, content.bounds.height - h)), width: w, height: h),
+                    animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
     private func reveal(_ target: RemotePointer, center: Bool) {
         guard scroll.zoomScale > 1.01, !scroll.isZooming, !scroll.isDragging,
               bounds.width > 0, bounds.height > 0 else { return }

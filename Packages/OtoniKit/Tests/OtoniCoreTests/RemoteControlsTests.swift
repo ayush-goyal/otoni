@@ -2,6 +2,17 @@ import XCTest
 import OtoniCore
 
 final class RemoteControlsTests: XCTestCase {
+    func testDesktopViewportAndWireMessages() throws {
+        XCTAssertNil(DesktopMessage.displaySize(.zero))
+        XCTAssertNil(DesktopMessage.displaySize(CGSize(width: CGFloat.infinity, height: 700)))
+        XCTAssertEqual(DesktopMessage.displaySize(CGSize(width: 800, height: 600)), CGSize(width: 1440, height: 1080))
+        XCTAssertEqual(DesktopMessage.displaySize(CGSize(width: 360, height: 720)), CGSize(width: 720, height: 1440))
+        for item: DesktopMessage in [.extend(width: 1200, height: 800), .focus(x: 0.1, y: 0.7), .samples(Data([0, 1])), .played, .speakers(false)] {
+            let message = SessionMessage.desktop(item)
+            XCTAssertEqual(try JSONDecoder().decode(SessionMessage.self, from: JSONEncoder().encode(message)), message)
+        }
+    }
+
     func testMovementScalesToDisplayAndClampsAtEdges() {
         var pad = RemotePointer()
         XCTAssertEqual(pad.move(dx: 25, dy: -25, width: 200, aspect: 2), .pointerMove(x: 0.625, y: 0.25))

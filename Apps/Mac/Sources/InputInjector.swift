@@ -12,6 +12,7 @@ import OtoniCore
 final class InputInjector {
     private let queue = DispatchQueue(label: "c3.input", qos: .userInteractive)
     private let source = CGEventSource(stateID: .hidSystemState)
+    private let focusQueue = DispatchQueue(label: "c3.focus", qos: .utility)
     private var bounds: CGRect = CGDisplayBounds(CGMainDisplayID())
     private var buttonsDown = Set<MouseButton>()
     private var pendingEscape: DispatchWorkItem?
@@ -487,5 +488,46 @@ extension NSPasteboard {
         item.setData(Data(), forType: PasteboardType("org.nspasteboard.TransientType"))
         item.setData(Data(), forType: PasteboardType("org.nspasteboard.ConcealedType"))
         writeObjects([item])
+    }
+}
+
+extension InputInjector {
+    /// Read geometry only. Never request the value or selected text.
+    func focusedField(_ report: @escaping (CGPoint?) -> Void) {
+        let display = queue.sync { self.bounds }
+        focusQueue.async { [bounds = display] in
+            var point: CGPoint?
+            defer { let result = point; DispatchQueue.main.async { report(result) } }
+            guard AXIsProcessTrusted() else { return }
+            let system = AXUIElementCreateSystemWide()
+            AXUIElementSetMessagingTimeout(system, 0.1)
+            func read(_ element: AXUIElement, _ key: CFString) -> CFTypeRef? {
+                var value: CFTypeRef?
+                return AXUIElementCopyAttributeValue(element, key, &value) == .success ? value : nil
+            }
+            guard let raw = read(system, kAXFocusedUIElementAttribute as CFString),
+                  CFGetTypeID(raw) == AXUIElementGetTypeID() else { return }
+            let field = raw as! AXUIElement
+            AXUIElementSetMessagingTimeout(field, 0.1)
+            guard let role = read(field, kAXRoleAttribute as CFString) as? String,
+                  ["AXTextField", "AXTextArea", "AXComboBox"].contains(role) else { return }
+            var rect = CGRect.zero
+            var caret: CFTypeRef?
+            if let range = read(field, kAXSelectedTextRangeAttribute as CFString),
+               AXUIElementCopyParameterizedAttributeValue(field, kAXBoundsForRangeParameterizedAttribute as CFString, range, &caret) == .success,
+               let caret, CFGetTypeID(caret) == AXValueGetTypeID() {
+                AXValueGetValue(caret as! AXValue, .cgRect, &rect)
+            }
+            if rect.height <= 0 {
+                guard let origin = read(field, kAXPositionAttribute as CFString),
+                      let size = read(field, kAXSizeAttribute as CFString),
+                      CFGetTypeID(origin) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
+                      AXValueGetValue(origin as! AXValue, .cgPoint, &rect.origin),
+                      AXValueGetValue(size as! AXValue, .cgSize, &rect.size) else { return }
+            }
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            guard bounds.contains(center) else { return }
+            point = CGPoint(x: (center.x - bounds.minX) / bounds.width, y: (center.y - bounds.minY) / bounds.height)
+        }
     }
 }

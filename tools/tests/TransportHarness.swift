@@ -154,8 +154,25 @@ struct VoiceStreamer { static let sampleRate = 16000 }
             ch.onMessage?(.sealed(.init(seq: 2, box: Data())))
         }
         receive(.hostInfo(info))
+        c.desktop(.speakers(true))
+        precondition(!c.speakers) // earlier hosts cannot decode new commands
+        info.supportsDesktopTools = true
+        receive(.hostInfo(info))
+        var played = 0
+        c.playSamples = { played += $0.count }
+        c.desktop(.speakers(true))
+        receive(.desktop(.samples(Data([1]))))
+        receive(.desktop(.samples(Data([0, 1]))))
+        precondition(played == 2 && SecureChannel.sent.last == .desktop(.played))
+        c.desktop(.speakers(false))
+        receive(.desktop(.samples(Data([0, 1]))))
+        precondition(played == 2)
+        receive(.desktop(.focus(x: -1, y: 1)))
+        precondition(c.focusPoint == nil)
+        receive(.desktop(.focus(x: 0.2, y: 0.4)))
+        precondition(c.focusPoint == CGPoint(x: 0.2, y: 0.4))
         let attempt = c.attempt
-        c.selectDisplay(screen)
+        receive(.desktop(.ready(screen.id)))
         precondition(c.switchingDisplay && c.attempt == attempt && SecureChannel.sent.last == .selectDisplay(id: 7))
         receive(.displaySelected(id: 7))
         precondition(!c.switchingDisplay && c.phase == .streaming)

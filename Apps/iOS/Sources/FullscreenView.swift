@@ -32,6 +32,14 @@ struct FullscreenView: View {
     private var deckPad: Bool { split != nil && (padOnly || layout.hasPad) }
     private var padEnabled: Bool { canType && (trackpad || deckPad) && !typing }
     @State private var precision = false
+    @AppStorage("followMacField") private var followField = false
+    @State private var playbackError: String?
+    private var toolsAvailable: Bool { connection.hostInfo?.supportsDesktopTools == true }
+    private var wide: Bool { availableSize.width >= 575 }
+    private var dockHeight: CGFloat { collapsed || split != nil || typing ? 0 : 66 }
+    private var watchingField: Bool {
+        toolsAvailable && canType && followField && (zoomed || typing || (split != nil && !padOnly))
+    }
     @State private var collapsed = false
     @State private var typing = false
     @State private var draft = ""
@@ -76,7 +84,8 @@ struct FullscreenView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-            .ignoresSafeArea(split == nil ? .all : [], edges: .all)
+            .padding(.bottom, dockHeight)
+            .ignoresSafeArea(split == nil ? .container : [], edges: [.top, .horizontal])
             .frame(height: split.map { max(0, $0.minY - 4) })
 
             VStack(spacing: 0) {
@@ -149,7 +158,23 @@ struct FullscreenView: View {
             Haptics.tap(.light)
         }
         .onChange(of: enabled) { _, active in if !active { releaseDrag() } }
-        .onDisappear { releaseDrag() }
+        .task(id: watchingField) {
+            guard watchingField else { return }
+            while !Task.isCancelled {
+                connection.desktop(.focusRequest)
+                try? await Task.sleep(for: .milliseconds(450))
+            }
+        }
+        .onChange(of: connection.focusPoint) { _, point in
+            if let point, watchingField, !pointer.dragging { gestureBridge.screen?.follow(point) }
+        }
+        .onChange(of: connection.speakers) { _, active in
+            if !active { stopPlayback() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { muteDesktop() }
+        }
+        .onDisappear { releaseDrag(); muteDesktop() }
         .onChange(of: verticalSizeClass) { _, c in
             releaseDrag()
             if c == .regular, split == nil, exitOnPortrait { dismiss() }
@@ -181,6 +206,7 @@ struct FullscreenView: View {
                          padOnly ? "Show Mac keyboard" : "Show large trackpad") { padOnly.toggle() }
                 }
                 Menu {
+                    desktopOptions
                     Toggle("Swipe typing", isOn: $swipeTyping)
                     Picker("Keyboard layout", selection: $layout) {
                         ForEach(LaptopLayout.allCases, id: \.self) { option in
@@ -297,88 +323,143 @@ struct FullscreenView: View {
         Haptics.tap(.light)
     }
 
+    private func stopPlayback() {
+        connection.playSamples = nil
+        DesktopPlayer.shared.stop(keepingVoice: audio.expanded)
+    }
+
+    private func muteDesktop() {
+        if connection.speakers { connection.desktop(.speakers(false)) }
+        stopPlayback()
+    }
+
+    private func toggleSound() {
+        if connection.speakers { muteDesktop(); return }
+        playbackError = nil
+        connection.playSamples = { [weak connection] samples in
+            do { try DesktopPlayer.shared.play(samples) }
+            catch {
+                connection?.desktop(.speakers(false))
+                playbackError = "Could not play Mac audio."
+            }
+        }
+        connection.desktop(.speakers(true))
+    }
+
+    @ViewBuilder private var desktopOptions: some View {
+        if toolsAvailable {
+            Button(connection.speakers ? "Mute Mac audio" : "Play Mac audio", systemImage: "speaker.wave.2", action: toggleSound)
+            Toggle("Follow text field", isOn: $followField)
+            if let size = DesktopMessage.displaySize(CGSize(width: availableSize.width,
+                    height: split.map { $0.minY - 4 } ?? (availableSize.height - dockHeight))) {
+                Button("Extend to Duo", systemImage: "display.2") {
+                    fill = false
+                    connection.desktop(.extend(width: Int(size.width), height: Int(size.height)))
+                }.disabled(connection.switchingDisplay)
+            }
+        }
+    }
+
+    private func island<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 0, content: content)
+            .padding(3)
+            .glassEffect(.regular.tint(.black.opacity(0.32)), in: .capsule)
+            .shadow(color: .black.opacity(0.18), radius: 7, y: 3)
+    }
+
+    @ViewBuilder private var soundControls: some View {
+        if working {
+            dockButton("stop.fill", "Stop task", active: true) { connection.send(.action(.stopAgent)) }
+        }
+        if audio.expanded || (!collapsed && connection.voice?.available == true) {
+            dockButton(audio.expanded ? "mic.fill" : "mic", audio.expanded ? "Mute" : "Talk", active: audio.expanded) {
+                if audio.permissionDenied && !audio.expanded, let url = URL(string: UIApplication.openSettingsURLString) {
+                    openURL(url)
+                } else { audio.toggle() }
+            }
+        }
+        if toolsAvailable && (connection.speakers || (wide && !collapsed)) {
+            dockButton(connection.speakers ? "speaker.wave.2.fill" : "speaker.slash",
+                       connection.speakers ? "Mute Mac" : "Play Mac audio", active: connection.speakers, action: toggleSound)
+        }
+    }
+
+    private var shortcutStrip: some View {
+        let keys = DockShortcuts.keys(dockKeys)
+        let left = (wide ? 1 : 0) + (connection.voice?.available == true || audio.expanded ? 1 : 0)
+            + (toolsAvailable && (wide || connection.speakers) ? 1 : 0)
+        let fixed = left + (wide ? 1 : 0) + (flatHeight != nil ? 1 : 0) + 4
+        let room = max(44, availableSize.width - CGFloat(fixed * 44) - 40)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(keys, id: \.self) { item in
+                    Button { sendShortcut(item) } label: {
+                        Text(item == .enter ? "↵" : item.title)
+                            .font(.system(size: item == .enter ? 22 : 13, weight: .semibold))
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel(item.accessibleTitle)
+                }
+            }
+        }.frame(width: min(room, CGFloat(keys.count) * 44), height: 44).disabled(!canType)
+    }
+
     private var dock: some View {
         VStack(spacing: 5) {
-            if let error = audio.voiceError {
+            if let error = playbackError ?? connection.desktopError ?? audio.voiceError {
                 Text(error).font(.caption).multilineTextAlignment(.center)
                     .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
-            HStack(spacing: 0) {
-                if !collapsed {
-                    if availableSize.width > 500 {
-                        dockButton("xmark", "Exit full screen") { dismiss() }
-                        divider
+            HStack(spacing: 7) {
+                if collapsed {
+                    island {
+                        soundControls
+                        dockButton("chevron.up", "Show dock") { collapsed = false }
                     }
-                    dockButton(trackpad ? "cursorarrow.motionlines" : "hand.tap", trackpad ? "Switch to direct taps" : "Use trackpad", active: trackpad) {
-                        trackpad.toggle()
+                } else {
+                    if wide || working || audio.expanded || connection.voice?.available == true || connection.speakers {
+                        island {
+                            if wide { dockButton("xmark", "Exit full screen") { dismiss() } }
+                            soundControls
+                        }
                     }
-                    dockButton(zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", zoomed ? "Fit desktop" : "Zoom at pointer", active: zoomed) {
-                        if fill && zoomed { fill = false } else { zoomRequest &+= 1 }
-                    }
-                    if !working {
-                        dockButton("keyboard", "Show keyboard", action: openKeyboard).disabled(!canType)
-                        if flatHeight != nil {
-                            dockButton("rectangle.and.hand.point.up.left", "Large trackpad") {
-                                releaseDrag()
-                                padOnly = true
-                                flatKeyboard = true
+                    island {
+                        if !working {
+                            if wide {
+                                Button("Ctrl") { dockControl.toggle() }
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .frame(width: 44, height: 44)
+                                    .background(dockControl ? Palette.mint : Color.clear, in: Circle())
+                                    .foregroundStyle(dockControl ? Color.black : .white)
+                                    .disabled(!canType)
                             }
+                            shortcutStrip
                         }
-                        divider
-                        if availableSize.width > 500 {
-                            Button("Ctrl") { dockControl.toggle() }
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(width: 44, height: 44)
-                                .background(dockControl ? Palette.mint : Color.clear, in: Circle())
-                                .foregroundStyle(dockControl ? Color.black : .white)
-                                .disabled(!canType)
+                        dockButton(zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", zoomed ? "Fit desktop" : "Zoom at pointer", active: zoomed) {
+                            if fill && zoomed { fill = false } else { zoomRequest &+= 1 }
                         }
-                        let keys = DockShortcuts.keys(dockKeys)
-                        if !keys.isEmpty {
-                            let room = max(44, availableSize.width - (availableSize.width > 500 ? 400 : 243))
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 0) {
-                                    ForEach(keys, id: \.self) { item in
-                                        Button {
-                                            sendShortcut(item)
-                                        } label: {
-                                            Text(item == .enter ? "↵" : item.title)
-                                                .font(.system(size: item == .enter ? 22 : 14, weight: .semibold))
-                                                .lineLimit(1).minimumScaleFactor(0.65)
-                                                .frame(width: 44, height: 44)
-                                                .contentShape(Rectangle())
-                                        }
-                                        .accessibilityLabel(item.accessibleTitle)
-                                    }
+                    }
+                    island {
+                        dockButton(trackpad ? "cursorarrow.motionlines" : "hand.tap", trackpad ? "Switch to direct taps" : "Use trackpad", active: trackpad) {
+                            trackpad.toggle()
+                        }
+                        if !working {
+                            if flatHeight != nil {
+                                dockButton("rectangle.and.hand.point.up.left", "Large trackpad") {
+                                    releaseDrag()
+                                    padOnly = true
+                                    flatKeyboard = true
                                 }
                             }
-                            .frame(width: min(room, CGFloat(keys.count) * 44), height: 44)
-                            .disabled(!canType)
+                            dockButton("keyboard", "Show keyboard", action: openKeyboard).disabled(!canType)
                         }
+                        dockMenu
                     }
-                }
-                if working {
-                    dockButton("stop.fill", "Stop task", active: true) { connection.send(.action(.stopAgent)) }
-                }
-                if audio.expanded || (!collapsed && connection.voice?.available == true) {
-                    dockButton(audio.expanded ? "mic.fill" : "mic", audio.expanded ? "Mute" : "Talk", active: audio.expanded) {
-                        if audio.permissionDenied && !audio.expanded, let url = URL(string: UIApplication.openSettingsURLString) {
-                            openURL(url)
-                        } else { audio.toggle() }
-                    }
-                }
-                if collapsed {
-                    dockButton("chevron.up", "Show dock") { collapsed = false }
-                } else {
-                    dockMenu
                 }
             }
-            .font(.system(size: 17, weight: .medium))
+            .font(.system(size: 16, weight: .medium))
             .buttonStyle(.plain)
             .foregroundStyle(.white)
-            .padding(5)
-            .glassEffect(.regular.tint(.black.opacity(0.48)), in: .capsule)
-            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
             .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
                 let d = value.translation
                 guard abs(d.height) > abs(d.width) * 1.5 else { return }
@@ -416,10 +497,6 @@ struct FullscreenView: View {
         }
     }
 
-    private var divider: some View {
-        Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 21).padding(.horizontal, 3)
-    }
-
     private func dockButton(_ icon: String, _ label: String, active: Bool = false,
                             action: @escaping () -> Void) -> some View {
         Button {
@@ -447,6 +524,7 @@ struct FullscreenView: View {
     private var dockMenu: some View {
         Menu {
             Text(connection.statusText)
+            desktopOptions
             Toggle("Fill screen", isOn: $fill)
             Toggle("Precision pointer", isOn: $precision)
             if flatHeight != nil {

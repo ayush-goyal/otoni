@@ -124,6 +124,27 @@ public enum SessionMessage: Codable, Equatable, Sendable {
     case hostEvent(HostEvent)
     /// Host -> client: how to reach this Mac through the relay from anywhere.
     case relayAccess(RelayAccess)
+    case desktop(DesktopMessage)
+}
+
+/// Only sent after the authenticated host advertises desktop tools.
+public enum DesktopMessage: Codable, Equatable, Sendable {
+    case speakers(Bool)
+    case samples(Data)
+    case played
+    case focusRequest
+    case focus(x: Double, y: Double)
+    case extend(width: Int, height: Int)
+    case ready(UInt32)
+    case unavailable(String)
+
+    public static func displaySize(_ viewport: CGSize) -> CGSize? {
+        guard viewport.width.isFinite, viewport.height.isFinite,
+              viewport.width >= 240, viewport.height >= 180 else { return nil }
+        let scale = 1440 / max(viewport.width, viewport.height)
+        func even(_ length: CGFloat) -> CGFloat { max(480, (length * scale / 2).rounded() * 2) }
+        return CGSize(width: even(viewport.width), height: even(viewport.height))
+    }
 }
 
 public struct GlanceRequest: Codable, Equatable, Sendable {
@@ -195,6 +216,7 @@ public struct HostInfo: Codable, Equatable, Sendable {
     public var supportsDisplaySelection: Bool?
     public var supportsLiveSwitch: Bool?
     public var supportsCamera: Bool?
+    public var supportsDesktopTools: Bool?
 
     public init(hostName: String, displays: [DisplayInfo], chatGPTInstalled: Bool, permissions: HostPermissions) {
         self.hostName = hostName

@@ -94,11 +94,68 @@ final class VoiceStreamer: ObservableObject {
         }
         level = 0
         bands = Array(repeating: 0, count: VoiceMeter.bandCount)
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !DesktopPlayer.shared.active { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
 }
 
 private struct StreamError: LocalizedError {
     var errorDescription: String?
     init(_ s: String) { errorDescription = s }
+}
+
+/// Shares the voice audio session. Keep the playback queue short on a slow link.
+@MainActor
+final class DesktopPlayer {
+    static let shared = DesktopPlayer()
+    private let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+    private var generation = 0
+    private var queued = 0
+    private(set) var active = false
+
+    private init() {
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+    }
+
+    func play(_ data: Data) throws {
+        if !engine.isRunning {
+            let session = AVAudioSession.sharedInstance()
+            if session.category != .playAndRecord {
+                try session.setCategory(.playback)
+            }
+            try session.setActive(true)
+            try engine.start()
+            active = true
+        }
+        if !node.isPlaying { node.play() }
+        let count = data.count / 2
+        guard queued < 6, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
+              let channel = buffer.floatChannelData?[0] else { return }
+        buffer.frameLength = buffer.frameCapacity
+        data.withUnsafeBytes { bytes in
+            for i in 0..<count {
+                channel[i] = Float(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))) / 32768
+            }
+        }
+        queued += 1
+        let token = generation
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in
+                if let self, self.generation == token { self.queued -= 1 }
+            }
+        }
+    }
+
+    func stop(keepingVoice: Bool) {
+        generation += 1
+        queued = 0
+        node.stop()
+        engine.stop()
+        if active && !keepingVoice {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+        active = false
+    }
 }

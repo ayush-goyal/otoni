@@ -1,3 +1,4 @@
+import AudioToolbox
 import CoreMedia
 import Foundation
 import ScreenCaptureKit
@@ -204,3 +205,76 @@ final class Synthetic {
     }
 }
 #endif
+
+/// Audio is subscribed independently. No output is attached until the paired
+/// client opts in, and no screen frames are delivered by this stream.
+final class DesktopSound: NSObject, SCStreamOutput, SCStreamDelegate {
+    private var stream: SCStream?
+    private var stopped = false
+    private let queue = DispatchQueue(label: "c3.system-audio")
+    private var pending = Data()
+    var packet: ((Data) -> Void)?
+    var failed: (() -> Void)?
+    var outstanding = 0
+
+    @MainActor func start() async {
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            guard !stopped, let screen = content.displays.first else { failed?(); return }
+            let config = SCStreamConfiguration()
+            config.width = 16
+            config.height = 16
+            config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+            config.capturesAudio = true
+            config.excludesCurrentProcessAudio = true
+            config.sampleRate = 48000
+            config.channelCount = 1
+            let capture = SCStream(filter: SCContentFilter(display: screen, excludingApplications: [], exceptingWindows: []),
+                                   configuration: config, delegate: self)
+            try capture.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+            stream = capture
+            try await capture.startCapture()
+            if stopped { try? await capture.stopCapture() }
+        } catch { if !stopped { failed?() } }
+    }
+
+    func stop() {
+        stopped = true
+        packet = nil
+        failed = nil
+        if let stream { Task { try? await stream.stopCapture() } }
+        stream = nil
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        DispatchQueue.main.async { [weak self] in self?.failed?() }
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer buffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .audio, let format = buffer.formatDescription?.audioStreamBasicDescription,
+              format.mSampleRate == 48000, format.mChannelsPerFrame == 1,
+              format.mBitsPerChannel == 32, format.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+              let block = buffer.dataBuffer else { return }
+        let count = CMBlockBufferGetDataLength(block) / 4
+        guard count > 0, count <= 48000 else { return }
+        var frames = [Float](repeating: 0, count: count)
+        let status = frames.withUnsafeMutableBytes {
+            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count * 4, destination: $0.baseAddress!)
+        }
+        guard status == noErr else { return }
+        for sample in frames {
+            var value = Int16(clamping: Int(max(-1, min(1, sample.isFinite ? sample : 0)) * 32767)).littleEndian
+            withUnsafeBytes(of: &value) { pending.append(contentsOf: $0) }
+        }
+        // 20 ms mono PCM. Limit the in-flight window even on slow relays.
+        while pending.count >= 1920 {
+            let chunk = Data(pending.prefix(1920))
+            pending.removeFirst(1920)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.outstanding < 10, let packet = self.packet else { return }
+                self.outstanding += 1
+                packet(chunk)
+            }
+        }
+    }
+}

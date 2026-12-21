@@ -77,6 +77,12 @@ On the unfolded Duo, tap **Keys** or the fullscreen keyboard icon to open the la
 
 **Swipe typing** works across the laptop keyboard layouts. Slide through the letters of an English word and lift to type it on the Mac. Consecutive swipes insert a space between words. Tap Shift first to capitalize. Tap individual keys for code, names, acronyms and words outside the [offline dictionary](docs/SWIPE-WORDS.md). Turn swipe typing off in the sliders menu.
 
+Fullscreen reserves space for three groups of controls. Collapse them to reclaim the space. With an updated Mac host, the menu offers three optional features.
+
+- **Play Mac audio** streams system sound to the iPhone over the encrypted session. The Mac continues to play sound. For two-way audio, use the mic and headphones to reduce feedback. Leaving fullscreen or backgrounding C3 stops playback.
+- **Follow text field** uses Mac Accessibility geometry while zoomed or typing. Apps that omit text field and caret positions may require manual zoom.
+- **Extend to Duo** creates a temporary second desktop sized for the current viewport. Move windows onto C3 Duo on the Mac. Select the original screen in Display to return. The extra display closes at disconnect. This experimental feature uses private macOS display APIs and may be unavailable on some systems.
+
 In fullscreen, swipe up on the floating dock to open the keyboard or down to collapse the dock. Use **… → Customize dock** to choose pinned keys. Switch to trackpad mode to move the pointer anywhere on the video. Scroll with two fingers or pinch to zoom. Swipe up with three fingers for the keyboard. Swipe left or right with three fingers to switch Mac desktops using macOS Control–Arrow shortcuts.
 
 Choose **… → Fill screen** to crop the desktop to the phone without changing the Mac’s resolution. Turn it off to fit the entire desktop. The folded keyboard keeps the video above the hinge.

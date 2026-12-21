@@ -380,6 +380,7 @@ final class HostController: ObservableObject {
         info.supportsDisplaySelection = true
         info.supportsLiveSwitch = true
         info.supportsCamera = true
+        info.supportsDesktopTools = true
         return info
     }
 

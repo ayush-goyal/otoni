@@ -13,6 +13,9 @@ final class ClientSession: Identifiable {
     let channel: SignalingChannel
     private let handshake: HostHandshake
     private var secure: SecureChannel?
+    private var sound: DesktopSound?
+    private var extraScreen: DuoScreen?
+    private var readingFocus = false
     private var peer: HostPeer?
     private var glance: GlanceStreamer?
     private var glanceRequest: GlanceRequest?
@@ -46,6 +49,7 @@ final class ClientSession: Identifiable {
             guard let self, case .closed = state else { return }
             MainActor.assumeIsolated { self.hideCamera() }
             self.cancelApproval()
+            self.stopDesktop()
             self.stopMedia()
             self.onClosed?(self)
         }
@@ -63,6 +67,7 @@ final class ClientSession: Identifiable {
     func disconnect(reason: String) {
         MainActor.assumeIsolated { hideCamera() }
         channel.onMessage = nil
+        stopDesktop()
         stopMedia()
         send(.bye(reason: reason))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.channel.close() }
@@ -120,6 +125,7 @@ final class ClientSession: Identifiable {
 
     private func handle(_ message: SessionMessage) {
         switch message {
+        case .desktop(let message): handleDesktop(message)
         case .camera(let jpeg):
             MainActor.assumeIsolated {
                 if let jpeg { showCamera(jpeg) } else { hideCamera() }
@@ -299,5 +305,82 @@ final class ClientSession: Identifiable {
         guard var s = secure, let wire = try? s.seal(message) else { return }
         secure = s
         channel.send(wire)
+    }
+}
+
+@_silgen_name("C3CreateDisplay")
+private func createScreen(_ width: UInt32, _ height: UInt32, _ id: UnsafeMutablePointer<UInt32>) -> UnsafeMutableRawPointer?
+@_silgen_name("C3ReleaseDisplay")
+private func releaseScreen(_ screen: UnsafeMutableRawPointer)
+
+private final class DuoScreen {
+    let object: UnsafeMutableRawPointer
+    let id: UInt32
+    init?(_ width: Int, _ height: Int) {
+        var number: UInt32 = 0
+        guard let handle = createScreen(UInt32(width), UInt32(height), &number) else { return nil }
+        object = handle
+        id = number
+    }
+    deinit { releaseScreen(object) }
+}
+
+private extension ClientSession {
+    func stopDesktop() {
+        sound?.stop()
+        sound = nil
+        extraScreen = nil
+    }
+
+    func handleDesktop(_ message: DesktopMessage) {
+        guard media != .none else { return }
+        switch message {
+        case .speakers(let enabled):
+            sound?.stop()
+            sound = nil
+            guard enabled else { return }
+            let source = DesktopSound()
+            sound = source
+            source.packet = { [weak self] data in self?.send(.desktop(.samples(data))) }
+            source.failed = { [weak self, weak source] in
+                guard let self, let source, sound === source else { return }
+                source.stop()
+                sound = nil
+                send(.desktop(.speakers(false)))
+                send(.desktop(.unavailable("Mac audio capture failed. Check Screen & System Audio Recording.")))
+            }
+            Task { @MainActor in await source.start() }
+        case .played:
+            if let sound { sound.outstanding = max(0, sound.outstanding - 1) }
+        case .focusRequest:
+            guard !readingFocus else { return }
+            readingFocus = true
+            injector.focusedField { [weak self] point in
+                self?.readingFocus = false
+                if let point { self?.send(.desktop(.focus(x: point.x, y: point.y))) }
+            }
+        case .extend(let width, let height):
+            guard (480...1440).contains(width), (480...1440).contains(height) else { return }
+            if extraScreen == nil { extraScreen = DuoScreen(width, height) }
+            guard let screen = extraScreen else {
+                send(.desktop(.unavailable("This Mac could not create a Duo display.")))
+                return
+            }
+            Task { @MainActor [weak self, weak screen] in
+                for _ in 0..<25 {
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard let self, let screen, extraScreen === screen else { return }
+                    let info = hostInfo()
+                    if info.displays.contains(where: { $0.id == screen.id }) {
+                        send(.hostInfo(info))
+                        send(.desktop(.ready(screen.id)))
+                        return
+                    }
+                }
+                self?.extraScreen = nil
+                self?.send(.desktop(.unavailable("Duo display did not become available.")))
+            }
+        default: break
+        }
     }
 }

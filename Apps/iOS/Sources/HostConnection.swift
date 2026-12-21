@@ -100,6 +100,18 @@ final class HostConnection: ObservableObject {
         sendSession(.camera(jpeg: jpeg))
     }
 
+    @Published private(set) var speakers = false
+    @Published private(set) var desktopError: String?
+    @Published private(set) var focusPoint: CGPoint?
+    var playSamples: ((Data) -> Void)?
+
+    func desktop(_ message: DesktopMessage) {
+        guard hostInfo?.supportsDesktopTools == true, phase == .streaming else { return }
+        if case .speakers(let enabled) = message { speakers = enabled; desktopError = nil }
+        if case .extend = message { desktopError = nil }
+        sendSession(.desktop(message))
+    }
+
     func selectDisplay(_ display: DisplayInfo) {
         guard hostInfo?.supportsDisplaySelection == true,
               hostInfo?.displays.contains(display) == true else { return }
@@ -305,6 +317,9 @@ final class HostConnection: ObservableObject {
         voiceLive = false
         voice = nil
         skydive = nil
+        speakers = false
+        desktopError = nil
+        focusPoint = nil
         hostInfo = nil
         notice = nil
         route = nil
@@ -378,6 +393,23 @@ final class HostConnection: ObservableObject {
 
     private func handle(_ message: SessionMessage) {
         switch message {
+        case .desktop(let update):
+            switch update {
+            case .samples(let data):
+                if speakers, !data.isEmpty, data.count <= 8192, data.count.isMultiple(of: 2) {
+                    playSamples?(data)
+                    desktop(.played)
+                }
+            case .speakers(false): speakers = false
+            case .focus(let x, let y):
+                if !switchingDisplay, (0...1).contains(x), (0...1).contains(y) {
+                    focusPoint = CGPoint(x: x, y: y)
+                }
+            case .ready(let id):
+                if let display = hostInfo?.displays.first(where: { $0.id == id }) { selectDisplay(display) }
+            case .unavailable(let message): desktopError = message
+            default: break
+            }
         case .cameraAck:
             awaitingCameraAck = false
         case .displaySelected:
