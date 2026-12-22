@@ -20,6 +20,7 @@ struct RemoteScreenView: UIViewRepresentable {
     var interactive: Bool
     var pointer: RemotePointer? = nil
     var fill = false
+    var focusedWindow: CGRect? = nil
     var gestures: DesktopGestureBridge? = nil
     var onDesktopGesture: ((DesktopGesture) -> Void)? = nil
     var zoomRequest = 0
@@ -42,6 +43,7 @@ struct RemoteScreenView: UIViewRepresentable {
         v.setSink(sink, size: sinkSize)
         gestures?.screen = v
         v.desktopGesture = onDesktopGesture
+        v.focusedWindow = focusedWindow
         v.fill = fill
         v.applyZoomRequest(zoomRequest)
     }
@@ -59,9 +61,23 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
         didSet {
             guard interactive != oldValue else { return }
             gestures.forEach { $0.isEnabled = interactive }
-            scroll.pinchGestureRecognizer?.isEnabled = interactive
-            scroll.panGestureRecognizer.isEnabled = interactive
+            updateZoomGestures()
             if !interactive && zoomTarget == nil { scroll.zoomScale = 1 }
+        }
+    }
+
+    private func updateZoomGestures() {
+        scroll.pinchGestureRecognizer?.isEnabled = interactive && focusedWindow == nil
+        scroll.panGestureRecognizer.isEnabled = interactive && focusedWindow == nil
+    }
+
+    private var previousCrop: CGRect?
+    private var previousViewport: CGSize = .zero
+    var focusedWindow: CGRect? {
+        didSet {
+            guard oldValue != focusedWindow else { return }
+            updateZoomGestures()
+            setNeedsLayout()
         }
     }
 
@@ -96,14 +112,14 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
     }
 
     private func applySizing() {
-        guard bounds.width > 0, bounds.height > 0 else { return }
+        guard focusedWindow == nil, bounds.width > 0, bounds.height > 0 else { return }
         scroll.setZoomScale(fill ? fillScale : 1, animated: false)
         centerContent()
         if let target = zoomTarget { reveal(target, center: true) }
     }
 
     func pinch(_ factor: CGFloat) {
-        guard factor.isFinite, factor > 0, let target = zoomTarget else { return }
+        guard focusedWindow == nil, factor.isFinite, factor > 0, let target = zoomTarget else { return }
         scroll.setZoomScale(min(5, max(1, scroll.zoomScale * factor)), animated: false)
         reveal(target, center: true)
     }
@@ -143,7 +159,7 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
     }
 
     private func reveal(_ target: RemotePointer, center: Bool) {
-        guard scroll.zoomScale > 1.01, !scroll.isZooming, !scroll.isDragging,
+        guard focusedWindow == nil, scroll.zoomScale > 1.01, !scroll.isZooming, !scroll.isDragging,
               bounds.width > 0, bounds.height > 0 else { return }
         let current = scroll.contentOffset
         let next = CGPoint(
@@ -266,12 +282,16 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0, contentSize.width > 0 else { return }
         let s = min(bounds.width / contentSize.width, bounds.height / contentSize.height)
-        let fit = CGSize(width: contentSize.width * s, height: contentSize.height * s)
-        guard scroll.frame != bounds || content.bounds.size != fit else { return }
+        let crop = focusedWindow.flatMap { WindowFocus.layout($0, desktop: contentSize, viewport: bounds.size) }
+        let fit = crop?.content ?? CGSize(width: contentSize.width * s, height: contentSize.height * s)
+        guard previousViewport != bounds.size || previousCrop != focusedWindow || content.bounds.size != fit else { return }
+        let resetZoom = previousCrop != nil || crop != nil
+        previousViewport = bounds.size
+        previousCrop = focusedWindow
         resizing = true
-        let zoom = scroll.zoomScale
-        scroll.frame = bounds
+        let zoom = resetZoom ? 1 : scroll.zoomScale
         scroll.zoomScale = 1
+        scroll.frame = crop?.frame ?? bounds
         content.frame = CGRect(origin: .zero, size: fit)
         updatePointer()
         video.frame = content.bounds
@@ -281,13 +301,19 @@ final class RemoteScreenUIView: UIView, UIScrollViewDelegate, RTCVideoViewDelega
         sampleLayer.frame = content.bounds
         CATransaction.commit()
         scroll.contentSize = fit
-        scroll.zoomScale = fill ? fillScale : zoom
+        scroll.zoomScale = crop == nil && fill ? fillScale : zoom
         resizing = false
         scrollViewDidZoom(scroll)
+        if let crop {
+            scroll.contentInset = .zero
+            scroll.contentOffset = crop.offset
+            return
+        }
         if let target = zoomTarget { reveal(target, center: true) }
     }
 
     private func centerContent() {
+        guard focusedWindow == nil else { return }
         let w = content.frame.width, h = content.frame.height
         let inset = UIEdgeInsets(top: max(0, (bounds.height - h) / 2), left: max(0, (bounds.width - w) / 2), bottom: 0, right: 0)
         scroll.contentInset = inset

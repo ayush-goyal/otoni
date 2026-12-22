@@ -381,6 +381,7 @@ final class HostController: ObservableObject {
         info.supportsLiveSwitch = true
         info.supportsCamera = true
         info.supportsDesktopTools = true
+        info.supportsWindowFocus = true
         return info
     }
 

@@ -27,6 +27,10 @@ struct FullscreenView: View {
     @State private var gestureBridge = DesktopGestureBridge()
     @State private var zoomRequest = 0
     @State private var zoomed = false
+    @State private var windowMode = false
+    private var canFocusWindow: Bool { connection.hostInfo?.supportsWindowFocus == true }
+    private var windowRect: CGRect? { windowMode ? connection.focusedWindow : nil }
+    private var canZoomOut: Bool { zoomed || windowRect != nil }
     @State private var padOnly = false
     @AppStorage("swipeTyping") private var swipeTyping = true
     private var deckPad: Bool { split != nil && (padOnly || layout.hasPad) }
@@ -38,7 +42,7 @@ struct FullscreenView: View {
     private var wide: Bool { availableSize.width >= 575 }
     private var dockHeight: CGFloat { collapsed || split != nil || typing ? 0 : 66 }
     private var watchingField: Bool {
-        toolsAvailable && canType && followField && (zoomed || typing || (split != nil && !padOnly))
+        windowRect == nil && toolsAvailable && canType && followField && (zoomed || typing || (split != nil && !padOnly))
     }
     @State private var collapsed = false
     @State private var typing = false
@@ -74,7 +78,7 @@ struct FullscreenView: View {
                                  sink: connection.media == .relayed ? connection.videoSink : nil,
                                  sinkSize: connection.relayedVideoSize, interactive: enabled && (!trackpad || deckPad) && !typing && !pointer.dragging,
                                  pointer: trackpad || deckPad ? pointer : nil,
-                                 fill: fill && split == nil, gestures: gestureBridge, onDesktopGesture: desktopGesture,
+                                 fill: fill && split == nil && !windowMode, focusedWindow: windowRect, gestures: gestureBridge, onDesktopGesture: desktopGesture,
                                  zoomRequest: zoomRequest, zoomTarget: pointer,
                                  zoomChanged: { zoomed = $0 }, send: directInput)
                 if preview {
@@ -174,7 +178,7 @@ struct FullscreenView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { muteDesktop() }
         }
-        .onDisappear { releaseDrag(); muteDesktop() }
+        .onDisappear { releaseDrag(); muteDesktop(); connection.clearWindow() }
         .onChange(of: verticalSizeClass) { _, c in
             releaseDrag()
             if c == .regular, split == nil, exitOnPortrait { dismiss() }
@@ -287,11 +291,25 @@ struct FullscreenView: View {
         }
     }
 
-    private var zoomTool: some View {
-        tool(zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass",
-             zoomed ? "Fit desktop" : "Zoom at pointer", active: zoomed) {
-            zoomRequest &+= 1
+    private func toggleWindowMode() {
+        windowMode.toggle()
+        if windowMode {
+            if zoomed && !fill { zoomRequest &+= 1 }
+            connection.focusWindow(x: pointer.x, y: pointer.y)
+        } else {
+            connection.clearWindow()
         }
+    }
+
+    private func zoomAction() {
+        if windowRect != nil { connection.clearWindow() }
+        else if fill && zoomed && split == nil && !windowMode { fill = false }
+        else { zoomRequest &+= 1 }
+    }
+
+    private var zoomTool: some View {
+        tool(canZoomOut ? "minus.magnifyingglass" : "plus.magnifyingglass",
+             canZoomOut ? "Fit desktop" : "Zoom at pointer", active: canZoomOut, action: zoomAction)
     }
 
     private func sendKey(_ event: InputEvent) {
@@ -318,7 +336,7 @@ struct FullscreenView: View {
 
     private func desktopGesture(_ gesture: DesktopGesture) {
         guard canType, !pointer.dragging else { return }
-        if let shortcut = gesture.shortcut { sendKey(shortcut) }
+        if let shortcut = gesture.shortcut { connection.clearWindow(); sendKey(shortcut) }
         else { openKeyboard() }
         Haptics.tap(.light)
     }
@@ -347,6 +365,11 @@ struct FullscreenView: View {
     }
 
     @ViewBuilder private var desktopOptions: some View {
+        if canFocusWindow {
+            Toggle("Focus Window", systemImage: "macwindow", isOn: Binding(
+                get: { windowMode }, set: { if $0 != windowMode { toggleWindowMode() } }
+            ))
+        }
         if toolsAvailable {
             Button(connection.speakers ? "Mute Mac audio" : "Play Mac audio", systemImage: "speaker.wave.2", action: toggleSound)
             Toggle("Follow text field", isOn: $followField)
@@ -388,7 +411,7 @@ struct FullscreenView: View {
         let keys = DockShortcuts.keys(dockKeys)
         let left = (wide ? 1 : 0) + (connection.voice?.available == true || audio.expanded ? 1 : 0)
             + (toolsAvailable && (wide || connection.speakers) ? 1 : 0)
-        let fixed = left + (wide ? 1 : 0) + (flatHeight != nil ? 1 : 0) + 4
+        let fixed = left + (wide && canFocusWindow ? 1 : 0) + (wide ? 1 : 0) + (flatHeight != nil ? 1 : 0) + 4
         let room = max(44, availableSize.width - CGFloat(fixed * 44) - 40)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -435,9 +458,12 @@ struct FullscreenView: View {
                             }
                             shortcutStrip
                         }
-                        dockButton(zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", zoomed ? "Fit desktop" : "Zoom at pointer", active: zoomed) {
-                            if fill && zoomed { fill = false } else { zoomRequest &+= 1 }
+                        if wide && canFocusWindow {
+                            dockButton("macwindow", windowMode ? "Turn off Focus Window" : "Focus Window",
+                                       active: windowMode, action: toggleWindowMode)
                         }
+                        dockButton(canZoomOut ? "minus.magnifyingglass" : "plus.magnifyingglass",
+                                   canZoomOut ? "Fit desktop" : "Zoom at pointer", active: canZoomOut, action: zoomAction)
                     }
                     island {
                         dockButton(trackpad ? "cursorarrow.motionlines" : "hand.tap", trackpad ? "Switch to direct taps" : "Use trackpad", active: trackpad) {
@@ -525,7 +551,7 @@ struct FullscreenView: View {
         Menu {
             Text(connection.statusText)
             desktopOptions
-            Toggle("Fill screen", isOn: $fill)
+            Toggle("Fill screen", isOn: $fill).disabled(windowMode)
             Toggle("Precision pointer", isOn: $precision)
             if flatHeight != nil {
                 Button("iPhone keyboard", systemImage: "iphone") { releaseDrag(); typing = true }
@@ -575,15 +601,22 @@ struct FullscreenView: View {
     private var pad: some View {
         TrackpadSurface(move: { delta, width in
             guard padEnabled else { return }
-            let speed = precision ? 0.25 : pointerSpeed
+            let speed = (precision ? 0.25 : pointerSpeed) * (windowRect?.width ?? 1)
             let movement = pointer.move(dx: Double(delta.x) * speed, dy: Double(delta.y) * speed,
                                         width: Double(min(width, 400)), aspect: aspect)
-            send(movement)
+            if let rect = windowRect {
+                pointer.place(x: min(rect.maxX - 0.0001, max(rect.minX, pointer.x)),
+                              y: min(rect.maxY - 0.0001, max(rect.minY, pointer.y)))
+                send(pointer.position)
+            } else { send(movement) }
         }, scroll: { delta, began in
             if began { send(pointer.position) }
             send(.scroll(dx: Double(delta.x) * 2, dy: Double(delta.y) * 2))
         }, click: { button in
             pointer.click(button).forEach(send)
+            if windowMode && button == .left && !pointer.dragging {
+                connection.focusWindow(x: pointer.x, y: pointer.y)
+            }
             Haptics.tap(.light)
         }, drag: { down in
             guard down else { releaseDrag(); return }
@@ -601,6 +634,9 @@ struct FullscreenView: View {
         // UIKit may cancel a press while SwiftUI is changing modes.
         if case .pointerButton(_, false, _, _) = event {
             if !preview { connection.send(event) }
+            if windowMode, enabled, case .pointerButton(.left, false, let x, let y) = event {
+                connection.focusWindow(x: x, y: y)
+            }
             return
         }
         guard enabled, !trackpad || deckPad else { return }

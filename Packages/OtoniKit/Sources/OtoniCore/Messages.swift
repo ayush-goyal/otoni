@@ -132,6 +132,9 @@ public enum DesktopMessage: Codable, Equatable, Sendable {
     case speakers(Bool)
     case samples(Data)
     case played
+    case windowAt(token: UUID, x: Double, y: Double)
+    case windowBounds(token: UUID, rect: CGRect?)
+    case stopWindow
     case focusRequest
     case focus(x: Double, y: Double)
     case extend(width: Int, height: Int)
@@ -217,6 +220,7 @@ public struct HostInfo: Codable, Equatable, Sendable {
     public var supportsLiveSwitch: Bool?
     public var supportsCamera: Bool?
     public var supportsDesktopTools: Bool?
+    public var supportsWindowFocus: Bool?
 
     public init(hostName: String, displays: [DisplayInfo], chatGPTInstalled: Bool, permissions: HostPermissions) {
         self.hostName = hostName
@@ -437,5 +441,34 @@ public struct RelayAccess: Codable, Equatable, Sendable {
         self.baseURL = baseURL
         self.hostId = hostId
         self.ticket = ticket
+    }
+}
+
+
+/// Display-relative geometry. The Mac's global coordinate origin can be negative.
+public enum WindowFocus {
+    public static func normalized(_ window: CGRect, on display: CGRect) -> CGRect? {
+        let visible = window.intersection(display)
+        guard !visible.isNull, visible.width >= 32, visible.height >= 32 else { return nil }
+        return CGRect(x: (visible.minX - display.minX) / display.width,
+                      y: (visible.minY - display.minY) / display.height,
+                      width: visible.width / display.width, height: visible.height / display.height)
+    }
+
+    public static func valid(_ rect: CGRect) -> Bool {
+        rect.size.width > 0 && rect.size.height > 0 && rect.minX >= 0 && rect.minY >= 0 &&
+            rect.maxX <= 1.000001 && rect.maxY <= 1.000001
+    }
+
+    /// Letterbox the selected window, clipping the rest of the desktop.
+    public static func layout(_ rect: CGRect, desktop: CGSize, viewport: CGSize) -> (frame: CGRect, content: CGSize, offset: CGPoint)? {
+        guard valid(rect), desktop.width > 0, desktop.height > 0,
+              viewport.width > 0, viewport.height > 0 else { return nil }
+        let scale = min(viewport.width / (desktop.width * rect.width), viewport.height / (desktop.height * rect.height))
+        let size = CGSize(width: desktop.width * scale, height: desktop.height * scale)
+        guard size.width <= 65536, size.height <= 65536 else { return nil }
+        let w = size.width * rect.width, h = size.height * rect.height
+        return (CGRect(x: (viewport.width - w) / 2, y: (viewport.height - h) / 2, width: w, height: h),
+                size, CGPoint(x: rect.minX * size.width, y: rect.minY * size.height))
     }
 }

@@ -15,6 +15,7 @@ final class ClientSession: Identifiable {
     private var secure: SecureChannel?
     private var sound: DesktopSound?
     private var extraScreen: DuoScreen?
+    private var windowWatch: Task<Void, Never>?
     private var readingFocus = false
     private var peer: HostPeer?
     private var glance: GlanceStreamer?
@@ -327,6 +328,8 @@ private final class DuoScreen {
 
 private extension ClientSession {
     func stopDesktop() {
+        windowWatch?.cancel()
+        windowWatch = nil
         sound?.stop()
         sound = nil
         extraScreen = nil
@@ -352,6 +355,32 @@ private extension ClientSession {
             Task { @MainActor in await source.start() }
         case .played:
             if let sound { sound.outstanding = max(0, sound.outstanding - 1) }
+        case .stopWindow:
+            windowWatch?.cancel()
+            windowWatch = nil
+        case .windowAt(let token, let x, let y):
+            guard (0...1).contains(x), (0...1).contains(y) else { return }
+            let display = injector.captureBounds
+            let point = CGPoint(x: display.minX + x * display.width, y: display.minY + y * display.height)
+            windowWatch?.cancel()
+            windowWatch = Task { @MainActor [weak self] in
+                var id: CGWindowID?
+                var previous: CGRect?
+                while !Task.isCancelled, self != nil {
+                    let hit = Self.window(at: point, tracking: id, display: display)
+                    guard let hit else {
+                        self?.send(.desktop(.windowBounds(token: token, rect: nil)))
+                        return
+                    }
+                    id = hit.id
+                    if previous != hit.rect {
+                        self?.send(.desktop(.windowBounds(token: token, rect: hit.rect)))
+                        previous = hit.rect
+                    }
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
+            }
+        case .windowBounds: break
         case .focusRequest:
             guard !readingFocus else { return }
             readingFocus = true
@@ -382,5 +411,28 @@ private extension ClientSession {
             }
         default: break
         }
+    }
+}
+
+
+private extension ClientSession {
+    /// WindowServer returns front to back. Keep the identifier local and only
+    /// transmit the intersection with the display already being streamed.
+    static func window(at point: CGPoint, tracking id: CGWindowID?, display: CGRect) -> (id: CGWindowID, rect: CGRect)? {
+        let options: CGWindowListOption = id == nil ? [.optionOnScreenOnly, .excludeDesktopElements] : [.optionIncludingWindow]
+        guard let list = CGWindowListCopyWindowInfo(options, id ?? kCGNullWindowID) as? [[String: Any]] else { return nil }
+        for item in list {
+            guard let number = item[kCGWindowNumber as String] as? UInt32,
+                  id == nil || number == id,
+                  item[kCGWindowLayer as String] as? Int == 0,
+                  item[kCGWindowIsOnscreen as String] as? Bool != false,
+                  (item[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let b = item[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = b["X"], let y = b["Y"], let w = b["Width"], let h = b["Height"] else { continue }
+            let frame = CGRect(x: x, y: y, width: w, height: h)
+            guard id != nil || frame.contains(point), let rect = WindowFocus.normalized(frame, on: display) else { continue }
+            return (number, rect)
+        }
+        return nil
     }
 }

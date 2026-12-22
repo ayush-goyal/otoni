@@ -2,6 +2,32 @@ import XCTest
 import OtoniCore
 
 final class RemoteControlsTests: XCTestCase {
+    func testFocusWindowClipsAcrossDisplays() throws {
+        let display = CGRect(x: -1600, y: 100, width: 1600, height: 1000)
+        XCTAssertNil(WindowFocus.normalized(CGRect(x: 100, y: 200, width: 300, height: 240), on: display))
+        let frame = CGRect(x: -800, y: 350, width: 900, height: 500)
+        let rect = try XCTUnwrap(WindowFocus.normalized(frame, on: display))
+        XCTAssertEqual(rect, CGRect(x: 0.5, y: 0.25, width: 0.5, height: 0.5))
+        let message = SessionMessage.desktop(.windowBounds(token: UUID(), rect: rect))
+        XCTAssertEqual(try JSONDecoder().decode(SessionMessage.self, from: JSONEncoder().encode(message)), message)
+    }
+
+    func testFocusWindowFitsAndPreservesTouchMapping() throws {
+        let rect = CGRect(x: 0.25, y: 0.1, width: 0.5, height: 0.4)
+        let desktop = CGSize(width: 1600, height: 1000)
+        for viewport in [CGSize(width: 800, height: 650), CGSize(width: 800, height: 300)] {
+            let crop = try XCTUnwrap(WindowFocus.layout(rect, desktop: desktop, viewport: viewport))
+            XCTAssertEqual(crop.frame.midX, viewport.width / 2)
+            XCTAssertEqual(crop.frame.midY, viewport.height / 2)
+            XCTAssertEqual(crop.frame.width / crop.frame.height, 2, accuracy: 0.001)
+            XCTAssertTrue(crop.frame.width == viewport.width || crop.frame.height == viewport.height)
+            XCTAssertEqual((crop.offset.x + crop.frame.width / 2) / crop.content.width, rect.midX, accuracy: 0.001)
+            XCTAssertEqual((crop.offset.y + crop.frame.height / 2) / crop.content.height, rect.midY, accuracy: 0.001)
+        }
+        XCTAssertFalse(WindowFocus.valid(.zero))
+        XCTAssertFalse(WindowFocus.valid(CGRect(x: 0.9, y: 0, width: 0.2, height: 1)))
+    }
+
     func testDesktopViewportAndWireMessages() throws {
         XCTAssertNil(DesktopMessage.displaySize(.zero))
         XCTAssertNil(DesktopMessage.displaySize(CGSize(width: CGFloat.infinity, height: 700)))

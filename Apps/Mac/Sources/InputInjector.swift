@@ -34,6 +34,8 @@ final class InputInjector {
     /// "Speak to Skydive" is pressed once per voice session, on the first voice turn.
     private var pressedSpeak = false
 
+    var captureBounds: CGRect { queue.sync { self.bounds } }
+
     func setTarget(bounds: CGRect) { queue.async { self.bounds = bounds } }
 
     private lazy var sequencer: InputSequencer = InputSequencer(schedule: { [weak self] ms, work in

@@ -103,6 +103,22 @@ final class HostConnection: ObservableObject {
     @Published private(set) var speakers = false
     @Published private(set) var desktopError: String?
     @Published private(set) var focusPoint: CGPoint?
+    @Published private(set) var focusedWindow: CGRect?
+    private var windowToken: UUID?
+
+    func focusWindow(x: Double, y: Double) {
+        guard hostInfo?.supportsWindowFocus == true, !switchingDisplay, phase == .streaming else { return }
+        let token = UUID()
+        windowToken = token
+        desktop(.windowAt(token: token, x: x, y: y))
+    }
+
+    func clearWindow() {
+        if windowToken != nil { desktop(.stopWindow) }
+        windowToken = nil
+        focusedWindow = nil
+    }
+
     var playSamples: ((Data) -> Void)?
 
     func desktop(_ message: DesktopMessage) {
@@ -116,6 +132,7 @@ final class HostConnection: ObservableObject {
         guard hostInfo?.supportsDisplaySelection == true,
               hostInfo?.displays.contains(display) == true else { return }
         guard !switchingDisplay else { return }
+        clearWindow()
         selectedDisplay = display.isMain ? nil : display.id
         if hostInfo?.supportsLiveSwitch == true, phase == .streaming {
             switchingDisplay = true
@@ -319,6 +336,8 @@ final class HostConnection: ObservableObject {
         skydive = nil
         speakers = false
         desktopError = nil
+        windowToken = nil
+        focusedWindow = nil
         focusPoint = nil
         hostInfo = nil
         notice = nil
@@ -395,6 +414,11 @@ final class HostConnection: ObservableObject {
         switch message {
         case .desktop(let update):
             switch update {
+            case .windowBounds(let token, let rect):
+                guard token == windowToken, !switchingDisplay else { return }
+                if let rect, !WindowFocus.valid(rect) { return }
+                focusedWindow = rect
+                if rect == nil { windowToken = nil }
             case .samples(let data):
                 if speakers, !data.isEmpty, data.count <= 8192, data.count.isMultiple(of: 2) {
                     playSamples?(data)
