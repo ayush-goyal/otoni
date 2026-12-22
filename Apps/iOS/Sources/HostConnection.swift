@@ -414,7 +414,8 @@ final class HostConnection: ObservableObject {
         switch message {
         case .desktop(let update):
             switch update {
-            case .windowBounds(let token, let rect):
+            case .windowBounds(let token, let region):
+                let rect = region?.rect
                 guard token == windowToken, !switchingDisplay else { return }
                 if let rect, !WindowFocus.valid(rect) { return }
                 focusedWindow = rect

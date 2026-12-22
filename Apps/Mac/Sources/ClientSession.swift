@@ -374,7 +374,7 @@ private extension ClientSession {
                     }
                     id = hit.id
                     if previous != hit.rect {
-                        self?.send(.desktop(.windowBounds(token: token, rect: hit.rect)))
+                        self?.send(.desktop(.windowBounds(token: token, rect: WindowRegion(hit.rect))))
                         previous = hit.rect
                     }
                     try? await Task.sleep(for: .milliseconds(400))

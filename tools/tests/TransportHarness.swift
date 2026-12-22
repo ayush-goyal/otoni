@@ -178,13 +178,13 @@ struct VoiceStreamer { static let sampleRate = 16000 }
         c.focusWindow(x: 0.2, y: 0.3)
         guard case .desktop(.windowAt(let token, _, _)) = SecureChannel.sent.last else { fatalError() }
         let region = CGRect(x: 0.1, y: 0.2, width: 0.4, height: 0.5)
-        receive(.desktop(.windowBounds(token: UUID(), rect: region)))
+        receive(.desktop(.windowBounds(token: UUID(), rect: WindowRegion(region))))
         precondition(c.focusedWindow == nil)
-        receive(.desktop(.windowBounds(token: token, rect: region)))
+        receive(.desktop(.windowBounds(token: token, rect: WindowRegion(region))))
         precondition(c.focusedWindow == region)
         let attempt = c.attempt
         receive(.desktop(.ready(screen.id)))
-        receive(.desktop(.windowBounds(token: token, rect: region)))
+        receive(.desktop(.windowBounds(token: token, rect: WindowRegion(region))))
         precondition(c.focusedWindow == nil)
         print("Window focus capability, selection, display switch and stale responses passed")
         precondition(c.switchingDisplay && c.attempt == attempt && SecureChannel.sent.last == .selectDisplay(id: 7))

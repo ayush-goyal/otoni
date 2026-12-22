@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 // MARK: - Signaling wire format
 //
@@ -133,7 +136,7 @@ public enum DesktopMessage: Codable, Equatable, Sendable {
     case samples(Data)
     case played
     case windowAt(token: UUID, x: Double, y: Double)
-    case windowBounds(token: UUID, rect: CGRect?)
+    case windowBounds(token: UUID, rect: WindowRegion?)
     case stopWindow
     case focusRequest
     case focus(x: Double, y: Double)
@@ -444,6 +447,20 @@ public struct RelayAccess: Codable, Equatable, Sendable {
     }
 }
 
+
+/// Explicit wire representation independent of platform graphics conformances.
+public struct WindowRegion: Codable, Equatable, Sendable {
+    public let x, y, width, height: Double
+
+    public init(_ rect: CGRect) {
+        x = rect.origin.x
+        y = rect.origin.y
+        width = rect.size.width
+        height = rect.size.height
+    }
+
+    public var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+}
 
 /// Display-relative geometry. The Mac's global coordinate origin can be negative.
 public enum WindowFocus {

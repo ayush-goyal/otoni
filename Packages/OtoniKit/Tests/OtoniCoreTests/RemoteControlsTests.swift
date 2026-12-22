@@ -8,7 +8,7 @@ final class RemoteControlsTests: XCTestCase {
         let frame = CGRect(x: -800, y: 350, width: 900, height: 500)
         let rect = try XCTUnwrap(WindowFocus.normalized(frame, on: display))
         XCTAssertEqual(rect, CGRect(x: 0.5, y: 0.25, width: 0.5, height: 0.5))
-        let message = SessionMessage.desktop(.windowBounds(token: UUID(), rect: rect))
+        let message = SessionMessage.desktop(.windowBounds(token: UUID(), rect: WindowRegion(rect)))
         XCTAssertEqual(try JSONDecoder().decode(SessionMessage.self, from: JSONEncoder().encode(message)), message)
     }
 
