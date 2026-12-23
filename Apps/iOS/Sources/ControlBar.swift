@@ -632,6 +632,83 @@ private enum SwipeDictionary {
     }
 }
 
+/// Use touch tracking so lifting the finger never fires an extra button action.
+private struct BackspaceKey: UIViewRepresentable {
+    let active: Bool
+    let initial: () -> Void
+    let send: (InputEvent) -> Void
+
+    func makeUIView(context: Context) -> Key {
+        let key = Key(type: .custom)
+        key.isAccessibilityElement = true
+        key.accessibilityLabel = "Backspace"
+        key.accessibilityHint = "Hold to delete characters, then words."
+        key.addTarget(key, action: #selector(Key.beginHold), for: .touchDown)
+        key.addTarget(key, action: #selector(Key.stopHold),
+                      for: [.touchUpInside, .touchUpOutside, .touchDragExit, .touchCancel])
+        return key
+    }
+
+    func updateUIView(_ key: Key, context: Context) {
+        key.initial = initial
+        key.send = send
+        key.isEnabled = active && context.environment.isEnabled
+        if !key.isEnabled { key.stopHold() }
+    }
+
+    static func dismantleUIView(_ key: Key, coordinator: ()) { key.stopHold() }
+
+    final class Key: UIButton {
+        var initial: (() -> Void)?
+        var send: ((InputEvent) -> Void)?
+        private var repeating: Task<Void, Never>?
+
+        @objc func beginHold() {
+            guard isEnabled, repeating == nil else { return }
+            Haptics.tap(.light)
+            initial?()
+            backgroundColor = UIColor.white.withAlphaComponent(0.16)
+            repeating = Task { @MainActor [weak self] in
+                var cadence = BackspaceRepeat()
+                while !Task.isCancelled {
+                    let step = cadence.next()
+                    do { try await Task.sleep(for: .milliseconds(step.delayMS)) }
+                    catch { return }
+                    guard !Task.isCancelled, let self else { return }
+                    guard self.isEnabled, self.isTracking,
+                          self.window?.windowScene?.activationState == .foregroundActive else {
+                        self.stopHold()
+                        return
+                    }
+                    self.send?(step.event)
+                }
+            }
+        }
+
+        @objc func stopHold() {
+            repeating?.cancel()
+            repeating = nil
+            backgroundColor = .clear
+        }
+
+        override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+            guard bounds.contains(touch.location(in: self)) else { stopHold(); return false }
+            return super.continueTracking(touch, with: event)
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { stopHold() }
+        }
+
+        override func accessibilityActivate() -> Bool {
+            guard isEnabled else { return false }
+            initial?()
+            return true
+        }
+    }
+}
+
 /// The lower panel of a horizontally folded Duo. Each tap goes straight to
 /// the focused Mac app without summoning a second software keyboard.
 struct LaptopKeyboard: View {
@@ -810,9 +887,18 @@ struct LaptopKeyboard: View {
             }
     }
 
-    private func special(_ title: String, _ name: KeyName.Named, accent: Bool = false) -> some View {
-        cap(title, function: true, accent: accent) { press(.named(name)) }
-            .accessibilityLabel(name == .return ? "Enter" : name.rawValue.capitalized)
+    @ViewBuilder private func special(_ title: String, _ name: KeyName.Named, accent: Bool = false) -> some View {
+        if name == .delete {
+            keyFace(title, function: true, accent: false)
+                .accessibilityHidden(true)
+                .overlay {
+                    BackspaceKey(active: active, initial: { press(.named(.delete)) }, send: send)
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                }
+        } else {
+            cap(title, function: true, accent: accent) { press(.named(name)) }
+                .accessibilityLabel(name == .return ? "Enter" : name.rawValue.capitalized)
+        }
     }
 
     private func modifierKey(_ title: String, _ modifier: OtoniCore.Modifier) -> some View {
@@ -836,18 +922,22 @@ struct LaptopKeyboard: View {
             Haptics.tap(.light)
             action()
         } label: {
-            Text(title)
-                .font(.system(size: title.count > 1 ? 14 : (layout.hasPad ? 23 : 20), weight: .medium, design: .rounded))
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-                .padding(.horizontal, 2)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(accent ? Color.black : Color.white)
-                .background(accent ? Palette.mint : Color.white.opacity(function ? 0.12 : 0.21),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .padding(layout.hasPad ? 2 : 0)
-                .contentShape(Rectangle())
+            keyFace(title, function: function, accent: accent)
         }
         .buttonStyle(.plain)
+    }
+
+    private func keyFace(_ title: String, function: Bool, accent: Bool) -> some View {
+        Text(title)
+            .font(.system(size: title.count > 1 ? 14 : (layout.hasPad ? 23 : 20), weight: .medium, design: .rounded))
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .padding(.horizontal, 2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundStyle(accent ? Color.black : Color.white)
+            .background(accent ? Palette.mint : Color.white.opacity(function ? 0.12 : 0.21),
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(layout.hasPad ? 2 : 0)
+            .contentShape(Rectangle())
     }
 }

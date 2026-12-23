@@ -136,6 +136,26 @@ public struct LaptopKeys {
     }
 }
 
+/// The initial touch consumes any one-shot modifiers. Repeats are separate
+/// key presses, so no remote key can be left down after a disconnect.
+public struct BackspaceRepeat {
+    private var characters = 0
+
+    public init() {}
+
+    public mutating func next() -> (delayMS: Int, event: InputEvent) {
+        let word = characters >= 12
+        let delay = switch characters {
+        case 0: 450
+        case 1...4: 110
+        case 5...11: 75
+        default: 250
+        }
+        if !word { characters += 1 }
+        return (delay, .key(key: .named(.delete), modifiers: word ? [.option] : []))
+    }
+}
+
 public enum LaptopLayout: String, CaseIterable {
     case full = "Full"
     case code = "Code"

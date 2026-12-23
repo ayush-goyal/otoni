@@ -2,6 +2,22 @@ import XCTest
 import OtoniCore
 
 final class RemoteControlsTests: XCTestCase {
+    func testHeldBackspaceAcceleratesThenDeletesWords() {
+        var hold = BackspaceRepeat()
+        for index in 0..<12 {
+            let step = hold.next()
+            XCTAssertEqual(step.delayMS, index == 0 ? 450 : (index < 5 ? 110 : 75))
+            XCTAssertEqual(step.event, .key(key: .named(.delete), modifiers: []))
+        }
+        for _ in 0..<50 {
+            let step = hold.next()
+            XCTAssertEqual(step.delayMS, 250)
+            XCTAssertEqual(step.event, .key(key: .named(.delete), modifiers: [.option]))
+        }
+        var nextHold = BackspaceRepeat()
+        XCTAssertEqual(nextHold.next().delayMS, 450)
+    }
+
     func testFocusWindowClipsAcrossDisplays() throws {
         let display = CGRect(x: -1600, y: 100, width: 1600, height: 1000)
         XCTAssertNil(WindowFocus.normalized(CGRect(x: 100, y: 200, width: 300, height: 240), on: display))
