@@ -142,6 +142,13 @@ struct FullscreenView: View {
             keyboardFocused = false
             if wasFolded { flatKeyboard = preferLaptopKeyboard }
         }
+        .sheet(isPresented: $showingOptions, onDismiss: {
+            let action = afterOptions
+            afterOptions = nil
+            action?()
+        }) {
+            optionsSheet
+        }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onChange(of: keyboardFocused) { _, focused in
@@ -326,7 +333,9 @@ struct FullscreenView: View {
 
     @AppStorage("fullscreenDockKeys") private var dockKeys = "escape,tab,enter"
     @AppStorage("fullscreenFill") private var fill = false
-    @State private var showingKeys = false
+    @State private var showingOptions = false
+    @State private var optionsStatus = ""
+    @State private var afterOptions: (() -> Void)?
     @State private var dockControl = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -373,7 +382,8 @@ struct FullscreenView: View {
 
     @ViewBuilder private var desktopOptions: some View {
         Button("Next Window in App (⌘`)", systemImage: "macwindow.on.rectangle") {
-            switchApp(sameApp: true)
+            if showingOptions { closeOptions { switchApp(sameApp: true) } }
+            else { switchApp(sameApp: true) }
         }.disabled(!canType || pointer.dragging)
         if canFocusWindow {
             Toggle("Focus Window", systemImage: "macwindow", isOn: Binding(
@@ -386,6 +396,7 @@ struct FullscreenView: View {
             if let size = DesktopMessage.displaySize(CGSize(width: availableSize.width,
                     height: split.map { $0.minY - 4 } ?? (availableSize.height - dockHeight))) {
                 Button("Extend to Duo", systemImage: "display.2") {
+                    showingOptions = false
                     fill = false
                     connection.desktop(.extend(width: Int(size.width), height: Int(size.height)))
                 }.disabled(connection.switchingDisplay)
@@ -508,7 +519,11 @@ struct FullscreenView: View {
                             }
                             dockButton("keyboard", "Show keyboard", action: openKeyboard).disabled(!canType)
                         }
-                        dockMenu
+                        dockButton("ellipsis", "Remote options") {
+                            releaseDrag()
+                            optionsStatus = connection.statusText
+                            showingOptions = true
+                        }
                     }
                 }
             }
@@ -516,6 +531,7 @@ struct FullscreenView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.white)
             .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { value in
+                guard !showingOptions else { return }
                 let d = value.translation
                 guard abs(d.height) > abs(d.width) * 1.5 else { return }
                 if d.height < -32 {
@@ -526,30 +542,27 @@ struct FullscreenView: View {
         .padding(.bottom, 10)
         .environment(\.colorScheme, .dark)
         .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: collapsed)
-        .sheet(isPresented: $showingKeys) {
-            NavigationStack {
-                List {
-                    Section("Tap to pin or remove") {
-                        ForEach(RemoteKey.allCases.filter { $0 != .switchApp }, id: \.self) { key in
-                            Button {
-                                dockKeys = DockShortcuts.toggle(key, in: dockKeys)
-                            } label: {
-                                HStack {
-                                    Text(key.title).monospaced().frame(width: 68)
-                                    Text(key.accessibleTitle)
-                                    Spacer()
-                                    if DockShortcuts.keys(dockKeys).contains(key) { Image(systemName: "checkmark") }
-                                }
-                            }
+    }
+
+    private var shortcutSettings: some View {
+        List {
+            Section("Tap to pin or remove") {
+                ForEach(RemoteKey.allCases.filter { $0 != .switchApp }, id: \.self) { key in
+                    Button {
+                        dockKeys = DockShortcuts.toggle(key, in: dockKeys)
+                    } label: {
+                        HStack {
+                            Text(key.title).monospaced().frame(width: 68)
+                            Text(key.accessibleTitle)
+                            Spacer()
+                            if DockShortcuts.keys(dockKeys).contains(key) { Image(systemName: "checkmark") }
                         }
                     }
-                    Button("Restore default shortcuts") { dockKeys = "escape,tab,enter" }
                 }
-                .navigationTitle("Dock shortcuts")
-                .toolbar { Button("Done") { showingKeys = false } }
             }
-            .presentationDetents([.medium, .large])
+            Button("Restore default shortcuts") { dockKeys = "escape,tab,enter" }
         }
+        .navigationTitle("Dock shortcuts")
     }
 
     private func dockButton(_ icon: String, _ label: String, active: Bool = false,
@@ -577,42 +590,80 @@ struct FullscreenView: View {
         Haptics.tap(.light)
     }
 
-    private var dockMenu: some View {
-        Menu {
-            Text(connection.statusText)
-            desktopOptions
-            Toggle("Fill screen", isOn: $fill).disabled(windowMode)
-            Toggle("Precision pointer", isOn: $precision)
-            if flatHeight != nil {
-                Button("iPhone keyboard", systemImage: "iphone") { releaseDrag(); typing = true }
+    // Present from the fullscreen root so the streaming view and dock can
+    // update independently of the sheet. Defer keyboard and dismissal actions
+    // until UIKit has completed the sheet transition.
+    private func closeOptions(_ action: @escaping () -> Void) {
+        afterOptions = action
+        showingOptions = false
+    }
+
+    private var optionsSheet: some View {
+        NavigationStack {
+            List {
+                Section("Window and display") {
+                    desktopOptions
+                    Toggle("Fill screen", isOn: $fill).disabled(windowMode)
+                    if let info = connection.hostInfo, info.supportsDisplaySelection == true, info.displays.count > 1 {
+                        NavigationLink {
+                            List(info.displays) { display in
+                                Button(display.name) { closeOptions { connection.selectDisplay(display) } }
+                            }.navigationTitle("Display")
+                        } label: { Label("Display", systemImage: "display") }
+                    }
+                }
+                Section("Controls") {
+                    Toggle("Precision pointer", isOn: $precision)
+                    if flatHeight != nil {
+                        Button("iPhone keyboard", systemImage: "iphone") {
+                            closeOptions { if canType { typing = true } }
+                        }.disabled(!canType)
+                    }
+                    Toggle("Control for next key", isOn: $dockControl).disabled(!canType)
+                    NavigationLink {
+                        moreKeys
+                    } label: { Label("More keys", systemImage: "keyboard") }
                     .disabled(!canType)
-            }
-            if let info = connection.hostInfo, info.supportsDisplaySelection == true, info.displays.count > 1 {
-                Menu("Display", systemImage: "display") {
-                    ForEach(info.displays) { display in
-                        Button(display.name) { connection.selectDisplay(display) }
-                    }
+                    Button("Previous desktop", systemImage: "arrow.left") {
+                        closeOptions { desktopGesture(.previous) }
+                    }.disabled(!canType)
+                    Button("Next desktop", systemImage: "arrow.right") {
+                        closeOptions { desktopGesture(.next) }
+                    }.disabled(!canType)
+                }
+                Section {
+                    NavigationLink {
+                        shortcutSettings
+                    } label: { Label("Customize dock", systemImage: "slider.horizontal.3") }
+                    Button("Hide dock", systemImage: "chevron.down") { closeOptions { collapsed = true } }
+                    Button("Exit full screen", systemImage: "xmark") { closeOptions { dismiss() } }
+                } footer: {
+                    Text(optionsStatus).monospacedDigit()
                 }
             }
-            Section {
-                Button("Previous desktop", systemImage: "arrow.left") { desktopGesture(.previous) }
-                Button("Next desktop", systemImage: "arrow.right") { desktopGesture(.next) }
-                Toggle("Control for next key", isOn: $dockControl)
-                Menu("More keys", systemImage: "keyboard") {
-                    Button("Shift + Tab") { sendKey(.key(key: .named(.tab), modifiers: [.shift])) }
-                    Button("Shift + Enter") { sendKey(.key(key: .named(.return), modifiers: [.shift])) }
-                    ForEach(RemoteKey.allCases, id: \.self) { key in
-                        Button(key.accessibleTitle) { sendShortcut(key) }
-                    }
+            .navigationTitle("Remote options")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingOptions = false }
                 }
-            }.disabled(!canType)
-            Button("Customize dock", systemImage: "slider.horizontal.3") { showingKeys = true }
-            Button("Hide dock", systemImage: "chevron.down") { collapsed = true }
-            Button("Exit full screen", systemImage: "xmark") { dismiss() }
-        } label: {
-            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Circle())
+            }
         }
-        .accessibilityLabel("Remote options")
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color(white: 0.075))
+        .preferredColorScheme(.dark)
+        .tint(Palette.mint)
+    }
+
+    private var moreKeys: some View {
+        List {
+            Button("Shift + Tab") { closeOptions { sendKey(.key(key: .named(.tab), modifiers: [.shift])) } }
+            Button("Shift + Enter") { closeOptions { sendKey(.key(key: .named(.return), modifiers: [.shift])) } }
+            ForEach(RemoteKey.allCases, id: \.self) { key in
+                Button(key.accessibleTitle) { closeOptions { sendShortcut(key) } }
+            }
+        }.navigationTitle("More keys")
     }
 
     private func tool(_ icon: String, _ label: String, active: Bool = false,
