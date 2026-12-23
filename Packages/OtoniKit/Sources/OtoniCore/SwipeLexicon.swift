@@ -68,7 +68,7 @@ public struct SwipeLexicon: Sendable {
                           output.bindMemory(to: Double.self).baseAddress, output.count / 8)
             }
         }
-        return value > 0 ? (value, result) : nil
+        return value > 0 ? (CGFloat(value), result) : nil
 #else
         guard points.count >= 2 else { return nil }
         var lengths: [CGFloat] = [0]

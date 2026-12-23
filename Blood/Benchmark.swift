@@ -18,7 +18,37 @@ enum Benchmark {
         print("\(name)\t\(times[10])\t\(times[19])\t\(total)")
     }
 
+    static func buffered(_ audio: [Float]) -> Data {
+        var data = Data(count: audio.count * 2)
+        data.withUnsafeMutableBytes { raw in
+            for (i, x) in audio.enumerated() {
+                let value = Int16(clamping: Int(max(-1, min(1, x.isFinite ? x : 0)) * 32767))
+                raw.storeBytes(of: value.littleEndian, toByteOffset: i * 2, as: Int16.self)
+            }
+        }
+        return data
+    }
+
+#if C3_BLOOD
+    static func checkPCM() {
+        let values = (Int(Int16.min)...Int(Int16.max)).map { Int16($0).littleEndian }
+        let bytes = values.withUnsafeBytes { Array($0) }
+        var decoded = [Float](repeating: 0, count: values.count)
+        let count = c3_decode(bytes, bytes.count, &decoded, values.count)
+        precondition(count == values.count && decoded == values.map { Float($0) / 32768 })
+        let expected = decoded.reduce(0.0) { $0 + Double($1) * Double($1) }
+        precondition(c3_energy(bytes, bytes.count) == expected)
+        decoded += [-2, 2, .nan, .infinity, -.infinity]
+        var encoded = [UInt8](repeating: 0, count: decoded.count * 2)
+        let n = c3_encode(decoded, decoded.count, &encoded, decoded.count * 2)
+        precondition(n == encoded.count && Data(encoded) == buffered(decoded))
+    }
+#endif
+
     static func main() throws {
+#if C3_BLOOD
+        checkPCM()
+#endif
         let words = try String(contentsOfFile: "Apps/iOS/Assets.xcassets/SwipeWords.dataset/words.txt", encoding: .utf8)
         let lexicon = SwipeLexicon(words: words)
         var centers = [Character: CGPoint]()
@@ -42,6 +72,11 @@ enum Benchmark {
                 viewport: 680, current: 510, center: i % 2 == 0) * 1000)
         }
         var audio = (0..<960).map { Float($0 - 480) / 460 }
+        measure("swift-buffered", count: 500) { i in
+            audio[0] = Float(i) / 500
+            let packet = buffered(audio)
+            return Int(packet[i]) + Int(packet[1])
+        }
         measure("encode", count: 500) { i in
             audio[0] = Float(i) / 500
             var packet = Data()

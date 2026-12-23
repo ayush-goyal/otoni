@@ -192,7 +192,7 @@ public enum FlatKeyboard {
     public static func height(in size: CGSize) -> CGFloat? {
 #if C3_BLOOD
         let height = c3_keyboard(size.width, size.height)
-        return height > 0 ? height : nil
+        return height > 0 ? CGFloat(height) : nil
 #else
         guard size.width >= 540, size.height >= 440 else { return nil }
         return min(330, max(236, size.height * 0.46))
