@@ -184,6 +184,26 @@ extension RemoteControlsTests {
 }
 
 extension RemoteControlsTests {
+    func testSwipeTrailRoundsCornersWithoutMovingFingerOrChangingInput() {
+        let raw = [CGPoint.zero, CGPoint(x: 48, y: 0), CGPoint(x: 48, y: 48)]
+        let dense = [raw[0], CGPoint(x: 24, y: 0), raw[1], raw[1], raw[2]]
+        let trail = SwipeTrail.points(raw)
+        XCTAssertEqual(trail, SwipeTrail.points(dense))
+        XCTAssertEqual(trail.first, raw.first)
+        XCTAssertEqual(trail.last, raw.last)
+        XCTAssertEqual(trail[4], CGPoint(x: 45, y: 3))
+        XCTAssertEqual(raw[1], CGPoint(x: 48, y: 0))
+    }
+
+    func testSwipeTrailIsBoundedAndHandlesStationaryTouches() {
+        XCTAssertTrue(SwipeTrail.points([]).isEmpty)
+        XCTAssertEqual(SwipeTrail.points([.zero, .zero]), [.zero])
+        let trail = SwipeTrail.points([.zero, CGPoint(x: 1000, y: 0)])
+        XCTAssertEqual(trail.count, 19)
+        XCTAssertEqual(trail.first, CGPoint(x: 784, y: 0))
+        XCTAssertEqual(trail.last, CGPoint(x: 1000, y: 0))
+    }
+
     func testSwipeMatchesPathAcrossUnevenRowsAndRepeatedLetters() {
         let lexicon = SwipeLexicon(words: "help hold hero hello world word work code cope")
         for inset: CGFloat in [0, 38] {

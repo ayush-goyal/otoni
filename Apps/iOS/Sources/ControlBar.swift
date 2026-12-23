@@ -709,6 +709,35 @@ private struct BackspaceKey: UIViewRepresentable {
     }
 }
 
+private struct SwipeRibbon: View {
+    let touches: [CGPoint]
+
+    var body: some View {
+        Canvas { context, _ in
+            let points = SwipeTrail.points(touches)
+            guard let tail = points.first, points.count >= 2 else { return }
+            context.withCGContext { canvas in
+                // Replace the overlapping round caps so the tail fades evenly.
+                canvas.setBlendMode(.copy)
+                canvas.setLineCap(.round)
+                var start = tail
+                for i in points.indices.dropFirst() {
+                    let control = points[i]
+                    let next = points[min(i + 1, points.count - 1)]
+                    let end = CGPoint(x: (control.x + next.x) / 2, y: (control.y + next.y) / 2)
+                    let progress = CGFloat(i) / CGFloat(points.count - 1)
+                    canvas.setLineWidth(2 + 11 * progress)
+                    canvas.setStrokeColor(UIColor.white.withAlphaComponent(0.12 + 0.72 * progress).cgColor)
+                    canvas.move(to: start)
+                    canvas.addQuadCurve(to: end, control: control)
+                    canvas.strokePath()
+                    start = end
+                }
+            }
+        }
+    }
+}
+
 /// The lower panel of a horizontally folded Duo. Each tap goes straight to
 /// the focused Mac app without summoning a second software keyboard.
 struct LaptopKeyboard: View {
@@ -741,9 +770,9 @@ struct LaptopKeyboard: View {
         .onPreferenceChange(LetterFrames.self) { frames = $0 }
         .overlay {
             if tracing {
-                Path { path in path.addLines(trail) }
-                    .stroke(Palette.mint.opacity(0.8), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                SwipeRibbon(touches: trail)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         .task(id: swipeTyping) {
@@ -929,7 +958,7 @@ struct LaptopKeyboard: View {
 
     private func keyFace(_ title: String, function: Bool, accent: Bool) -> some View {
         Text(title)
-            .font(.system(size: title.count > 1 ? 14 : (layout.hasPad ? 23 : 20), weight: .medium, design: .rounded))
+            .font(.system(size: title.count > 1 ? 14 : (layout.hasPad ? 25 : 22), weight: .medium, design: .rounded))
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .padding(.horizontal, 2)

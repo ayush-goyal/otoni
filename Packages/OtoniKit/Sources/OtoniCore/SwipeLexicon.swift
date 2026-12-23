@@ -75,3 +75,36 @@ public struct SwipeLexicon: Sendable {
         return (total, result)
     }
 }
+
+/// Display-only smoothing. Walk backwards from the fingertip in even spatial
+/// steps so slow turns and dense touch samples don't produce sharp corners.
+public enum SwipeTrail {
+    public static func points(_ touches: [CGPoint]) -> [CGPoint] {
+        guard let tip = touches.last else { return [] }
+        let spacing: CGFloat = 12
+        var samples = [tip]
+        var start = tip
+        var remaining = spacing
+        for end in touches.dropLast().reversed() {
+            var length = hypot(end.x - start.x, end.y - start.y)
+            while length >= remaining && samples.count < 19 {
+                let t = remaining / length
+                start = CGPoint(x: start.x + (end.x - start.x) * t,
+                                y: start.y + (end.y - start.y) * t)
+                samples.append(start)
+                length -= remaining
+                remaining = spacing
+            }
+            if samples.count == 19 { break }
+            remaining -= length
+            start = end
+        }
+        if samples.count < 19, remaining < spacing - 0.5 { samples.append(start) }
+        var rounded = samples
+        for i in samples.indices.dropFirst().dropLast() {
+            let a = samples[i - 1], b = samples[i], c = samples[i + 1]
+            rounded[i] = CGPoint(x: (a.x + 2 * b.x + c.x) / 4, y: (a.y + 2 * b.y + c.y) / 4)
+        }
+        return rounded.reversed()
+    }
+}
