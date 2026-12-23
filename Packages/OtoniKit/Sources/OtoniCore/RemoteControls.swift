@@ -43,7 +43,7 @@ public struct RemotePointer: Equatable {
 /// atomic, so there are no held modifiers to release after a disconnect.
 public enum RemoteKey: String, CaseIterable, Sendable {
     case escape, tab, space, delete, enter, left, up, down, right
-    case undo, redo, selectAll, cut, copy, paste, find, switchApp, spotlight
+    case undo, redo, selectAll, cut, copy, paste, find, switchApp, spotlight, skyfall
     case interrupt, clearScreen, lineStart, lineEnd, address, newTab, reopenTab, reload, save, palette, quickOpen
 
     public var event: InputEvent {
@@ -66,6 +66,7 @@ public enum RemoteKey: String, CaseIterable, Sendable {
         case .find: .key(key: .character("f"), modifiers: [.command])
         case .switchApp: .key(key: .named(.tab), modifiers: [.command])
         case .spotlight: .key(key: .named(.space), modifiers: [.command])
+        case .skyfall: .key(key: .named(.space), modifiers: [.control])
         case .interrupt: .key(key: .character("c"), modifiers: [.control])
         case .clearScreen: .key(key: .character("l"), modifiers: [.control])
         case .lineStart: .key(key: .character("a"), modifiers: [.control])

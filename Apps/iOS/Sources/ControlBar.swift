@@ -563,6 +563,7 @@ extension RemoteKey {
         case .find: "⌘F"
         case .switchApp: "⌘Tab"
         case .spotlight: "⌘Space"
+        case .skyfall: "Skyfall"
         case .interrupt: "⌃C"
         case .clearScreen: "⌃L"
         case .lineStart: "⌃A"
@@ -581,6 +582,7 @@ extension RemoteKey {
         switch self {
         case .selectAll: "Select all"
         case .switchApp: "Switch app"
+        case .skyfall: "Ask Skyfall (Control–Space)"
         case .enter: "Return"
         case .clearScreen: "Clear terminal screen"
         case .lineStart: "Start of line"

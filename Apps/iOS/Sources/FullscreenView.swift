@@ -583,6 +583,12 @@ struct FullscreenView: View {
     private func sendShortcut(_ item: RemoteKey) {
         guard canType else { return }
         if item == .switchApp { switchApp(); return }
+        if item == .skyfall {
+            guard !preview else { return }
+            // The request bar sits above the Mac Dock, outside a focused window.
+            connection.clearWindow()
+            openKeyboard()
+        }
         if dockControl, case .key(let key, let mods) = item.event, mods.isEmpty {
             sendKey(.key(key: key, modifiers: [.control]))
         } else { sendKey(item.event) }
@@ -613,6 +619,9 @@ struct FullscreenView: View {
                     }
                 }
                 Section("Controls") {
+                    Button("Ask Skyfall (⌃Space)", systemImage: "sparkles") {
+                        closeOptions { sendShortcut(.skyfall) }
+                    }.disabled(!canType)
                     Toggle("Precision pointer", isOn: $precision)
                     if flatHeight != nil {
                         Button("iPhone keyboard", systemImage: "iphone") {

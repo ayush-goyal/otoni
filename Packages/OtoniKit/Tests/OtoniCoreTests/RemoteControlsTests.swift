@@ -80,6 +80,7 @@ final class RemoteControlsTests: XCTestCase {
     }
 
     func testShortcutModifiersAndWireRoundTrip() throws {
+        XCTAssertEqual(RemoteKey.skyfall.event, .key(key: .named(.space), modifiers: [.control]))
         XCTAssertEqual(RemoteKey.redo.event, .key(key: .character("z"), modifiers: [.command, .shift]))
         XCTAssertEqual(RemoteKey.enter.event, .key(key: .named(.return), modifiers: []))
         for key in RemoteKey.allCases {

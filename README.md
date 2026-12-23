@@ -69,6 +69,7 @@ C3 adds one-handed Mac controls and improves microphone handling on iPhone and i
 
 - The Mac starts its voice session only after the phone has permission and the microphone starts. Stopping or switching Macs cancels a pending request.
 - A call or Siri interruption ends the voice session. Tap the mic to start again. If access is denied, the mic control opens Settings.
+- For local Mac assistance, install [Skyfall](https://github.com/PycKamil/skyfall) separately, complete setup and leave its default Control–Space shortcut enabled. With Skyfall running, choose **Remote options → Ask Skyfall** or pin it under **Customize dock**. Check that its request field is visible before typing, then press Return. If Skyfall is closed, macOS may use that shortcut to switch input sources. Skyfall manages its own approvals.
 - In fullscreen, the mic stays visible while you talk and Stop stays within reach while Skydive works.
 
 ### Control your Mac without speaking
