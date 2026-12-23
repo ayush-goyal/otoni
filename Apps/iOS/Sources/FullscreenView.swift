@@ -169,6 +169,11 @@ struct FullscreenView: View {
                 try? await Task.sleep(for: .milliseconds(450))
             }
         }
+        .onChange(of: connection.focusedWindow) { _, rect in
+            guard let rect, windowMode, !pointer.dragging,
+                  !rect.contains(CGPoint(x: pointer.x, y: pointer.y)) else { return }
+            pointer.place(x: rect.midX, y: rect.midY)
+        }
         .onChange(of: connection.focusPoint) { _, point in
             if let point, watchingField, !pointer.dragging { gestureBridge.screen?.follow(point) }
         }
@@ -240,6 +245,8 @@ struct FullscreenView: View {
                 .accessibilityLabel("Keyboard layout and controls")
                 .accessibilityValue(layout.rawValue)
                 .tint(.white)
+                switchAppButton
+                    .background(.thinMaterial, in: Capsule())
                 zoomTool
                 if trackpad || deckPad {
                     tool("scope", "Precision mode", active: precision) { precision.toggle() }
@@ -365,6 +372,9 @@ struct FullscreenView: View {
     }
 
     @ViewBuilder private var desktopOptions: some View {
+        Button("Next Window in App (⌘`)", systemImage: "macwindow.on.rectangle") {
+            switchApp(sameApp: true)
+        }.disabled(!canType || pointer.dragging)
         if canFocusWindow {
             Toggle("Focus Window", systemImage: "macwindow", isOn: Binding(
                 get: { windowMode }, set: { if $0 != windowMode { toggleWindowMode() } }
@@ -407,12 +417,30 @@ struct FullscreenView: View {
         }
     }
 
+    private func switchApp(sameApp: Bool = false) {
+        guard canType, !pointer.dragging, !preview else { return }
+        dockControl = false
+        Haptics.tap(.light)
+        connection.cycleApp(focus: windowMode, sameApp: sameApp)
+    }
+
+    private var switchAppButton: some View {
+        Button { switchApp() } label: {
+            Text("⌘Tab").font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white).frame(width: 48, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canType || pointer.dragging)
+        .accessibilityLabel("Command Tab, switch app")
+        .accessibilityHint("Tap repeatedly to cycle through apps, then pause to select.")
+    }
+
     private var shortcutStrip: some View {
-        let keys = DockShortcuts.keys(dockKeys)
+        let keys = DockShortcuts.keys(dockKeys).filter { $0 != .switchApp }
         let left = (wide ? 1 : 0) + (connection.voice?.available == true || audio.expanded ? 1 : 0)
             + (toolsAvailable && (wide || connection.speakers) ? 1 : 0)
         let fixed = left + (wide && canFocusWindow ? 1 : 0) + (wide ? 1 : 0) + (flatHeight != nil ? 1 : 0) + 4
-        let room = max(44, availableSize.width - CGFloat(fixed * 44) - 40)
+        let room = max(0, availableSize.width - CGFloat(fixed * 44) - 40 - 48)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ForEach(keys, id: \.self) { item in
@@ -456,6 +484,7 @@ struct FullscreenView: View {
                                     .foregroundStyle(dockControl ? Color.black : .white)
                                     .disabled(!canType)
                             }
+                            switchAppButton
                             shortcutStrip
                         }
                         if wide && canFocusWindow {
@@ -501,7 +530,7 @@ struct FullscreenView: View {
             NavigationStack {
                 List {
                     Section("Tap to pin or remove") {
-                        ForEach(RemoteKey.allCases, id: \.self) { key in
+                        ForEach(RemoteKey.allCases.filter { $0 != .switchApp }, id: \.self) { key in
                             Button {
                                 dockKeys = DockShortcuts.toggle(key, in: dockKeys)
                             } label: {
@@ -540,6 +569,7 @@ struct FullscreenView: View {
 
     private func sendShortcut(_ item: RemoteKey) {
         guard canType else { return }
+        if item == .switchApp { switchApp(); return }
         if dockControl, case .key(let key, let mods) = item.event, mods.isEmpty {
             sendKey(.key(key: key, modifiers: [.control]))
         } else { sendKey(item.event) }

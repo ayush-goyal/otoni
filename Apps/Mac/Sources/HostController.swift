@@ -382,6 +382,7 @@ final class HostController: ObservableObject {
         info.supportsCamera = true
         info.supportsDesktopTools = true
         info.supportsWindowFocus = true
+        info.supportsAppCycle = true
         return info
     }
 

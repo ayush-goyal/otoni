@@ -54,12 +54,60 @@ final class InputInjector {
         }
     })
 
+    // Command is held locally between taps. Its release never depends on
+    // receiving another message from the phone.
+    private var switchRelease: DispatchWorkItem?
+    private var switchFinished: (() -> Void)?
+
+    func cycleApp(sameApp: Bool, finished: @escaping () -> Void) {
+        queue.async { [self] in
+            guard AXIsProcessTrusted(), buttonsDown.isEmpty else {
+                DispatchQueue.main.async { finished() }
+                return
+            }
+            if sameApp {
+                finishSwitch()
+                press(.character("`"), [.command])
+                DispatchQueue.main.async { finished() }
+                return
+            }
+            if switchRelease == nil {
+                commandKey(down: true)
+            }
+            switchRelease?.cancel()
+            switchFinished = finished
+            press(.named(.tab), [.command])
+            let release = DispatchWorkItem { [weak self] in self?.finishSwitch() }
+            switchRelease = release
+            queue.asyncAfter(deadline: .now() + .milliseconds(550), execute: release)
+        }
+    }
+
+    private func commandKey(down: Bool) {
+        let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Command), keyDown: down)
+        event?.flags = down ? .maskCommand : []
+        event?.post(tap: .cghidEventTap)
+    }
+
+    private func finishSwitch() {
+        guard let release = switchRelease else { return }
+        release.cancel()
+        switchRelease = nil
+        commandKey(down: false)
+        if let finished = switchFinished { DispatchQueue.main.async { finished() } }
+        switchFinished = nil
+    }
+
     func handle(_ event: InputEvent) {
         let received = DispatchTime.now().uptimeNanoseconds
         queue.async {
             if Perf.enabled, case .action(.stopAgent) = event {
                 let wait = DispatchTime.now().uptimeNanoseconds - received
                 Perf.log("stop_queue_us=\(wait / 1000)")
+            }
+            switch event {
+            case .ping, .voice: break
+            default: self.finishSwitch()
             }
             self.sequencer.submit(event)
         }
@@ -68,6 +116,7 @@ final class InputInjector {
     /// Releases any held buttons, e.g. when the client disconnects mid-drag.
     func reset() {
         queue.async {
+            self.finishSwitch()
             self.sequencer.reset()
             self.pendingEscape?.cancel()
             for b in self.buttonsDown { self.postMouse(b, down: false, at: self.currentLocation()) }
@@ -103,6 +152,7 @@ final class InputInjector {
     /// Synchronous, for app quit.
     func shutdownNow() {
         queue.sync {
+            finishSwitch()
             voiceLive = false
             sequencer.reset()
             preroll.cancel()

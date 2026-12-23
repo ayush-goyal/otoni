@@ -77,6 +77,8 @@ On the unfolded Duo, tap **Keys** or the fullscreen keyboard icon to open the la
 
 **Swipe typing** works across the laptop keyboard layouts. Slide through the letters of an English word and lift to type it on the Mac. Consecutive swipes insert a space between words. Tap Shift first to capitalize. Tap individual keys for code, names, acronyms and words outside the [offline dictionary](docs/SWIPE-WORDS.md). Turn swipe typing off in the sliders menu.
 
+**⌘Tab** switches apps from the fullscreen dock, laptop controls, or Home trackpad. Tap repeatedly within 550 ms to advance through the Mac app switcher, then pause to select. In Focus Window mode the desktop briefly appears and the selected app’s front window fills the Duo. For another window in the same app, choose **Next Window in App** from the fullscreen menu.
+
 **Focus Window** fits the window under the pointer to the Duo without resizing anything on the Mac. Tap the window icon in the fullscreen dock or choose **… → Focus Window**. While active, a left click or direct tap focuses the window at that point. Tap the minus magnifier to see the desktop and pick another window. Tap the window icon again to exit. The view follows window movement and resizing, keeps the whole visible portion in proportion, and returns to the desktop when the window disappears. This is a crop of the live desktop, so overlapping windows remain visible.
 
 Fullscreen reserves space for three groups of controls. Collapse them to reclaim the space. With an updated Mac host, the menu offers three optional features.

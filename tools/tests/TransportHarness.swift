@@ -173,6 +173,9 @@ struct VoiceStreamer { static let sampleRate = 16000 }
         precondition(c.focusPoint == CGPoint(x: 0.2, y: 0.4))
         c.focusWindow(x: 0.2, y: 0.3)
         precondition(SecureChannel.sent.last == .desktop(.speakers(false)))
+        c.cycleApp(focus: false)
+        precondition(SecureChannel.sent.last == .input(.key(key: .named(.tab), modifiers: [.command])))
+        info.supportsAppCycle = true
         info.supportsWindowFocus = true
         receive(.hostInfo(info))
         c.focusWindow(x: 0.2, y: 0.3)
@@ -182,9 +185,24 @@ struct VoiceStreamer { static let sampleRate = 16000 }
         precondition(c.focusedWindow == nil)
         receive(.desktop(.windowBounds(token: token, rect: WindowRegion(region))))
         precondition(c.focusedWindow == region)
+        c.cycleApp(focus: true)
+        guard case .desktop(.cycleApp(let first?, false)) = SecureChannel.sent.last else { fatalError() }
+        precondition(c.focusedWindow == nil)
+        c.cycleApp(focus: true)
+        guard case .desktop(.cycleApp(let second?, false)) = SecureChannel.sent.last else { fatalError() }
+        receive(.desktop(.windowBounds(token: first, rect: WindowRegion(region))))
+        precondition(c.focusedWindow == nil && first != second)
+        receive(.desktop(.windowBounds(token: second, rect: WindowRegion(region))))
+        precondition(c.focusedWindow == region)
+        c.cycleApp(focus: false, sameApp: true)
+        precondition(SecureChannel.sent.last == .desktop(.cycleApp(focus: nil, sameApp: true)))
+        c.focusWindow(x: 0.2, y: 0.3)
+        guard case .desktop(.windowAt(let current, _, _)) = SecureChannel.sent.last else { fatalError() }
+        receive(.desktop(.windowBounds(token: current, rect: WindowRegion(region))))
+        print("Command Tab fallback, repeated taps, stale focus and same-app cycling passed")
         let attempt = c.attempt
         receive(.desktop(.ready(screen.id)))
-        receive(.desktop(.windowBounds(token: token, rect: WindowRegion(region))))
+        receive(.desktop(.windowBounds(token: current, rect: WindowRegion(region))))
         precondition(c.focusedWindow == nil)
         print("Window focus capability, selection, display switch and stale responses passed")
         precondition(c.switchingDisplay && c.attempt == attempt && SecureChannel.sent.last == .selectDisplay(id: 7))

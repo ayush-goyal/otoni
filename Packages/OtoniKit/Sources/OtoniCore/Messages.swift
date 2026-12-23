@@ -137,6 +137,7 @@ public enum DesktopMessage: Codable, Equatable, Sendable {
     case played
     case windowAt(token: UUID, x: Double, y: Double)
     case windowBounds(token: UUID, rect: WindowRegion?)
+    case cycleApp(focus: UUID?, sameApp: Bool)
     case stopWindow
     case focusRequest
     case focus(x: Double, y: Double)
@@ -224,6 +225,7 @@ public struct HostInfo: Codable, Equatable, Sendable {
     public var supportsCamera: Bool?
     public var supportsDesktopTools: Bool?
     public var supportsWindowFocus: Bool?
+    public var supportsAppCycle: Bool?
 
     public init(hostName: String, displays: [DisplayInfo], chatGPTInstalled: Bool, permissions: HostPermissions) {
         self.hostName = hostName

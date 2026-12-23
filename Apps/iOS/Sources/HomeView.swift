@@ -213,6 +213,19 @@ struct SessionHome: View {
                     .padding(.vertical, 12)
             } else if mode == .trackpad {
                 trackpad
+                    .overlay(alignment: leftHanded ? .topTrailing : .topLeading) {
+                        Button("⌘Tab") {
+                            Haptics.tap(.light)
+                            connection.cycleApp(focus: false)
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .frame(width: 60, height: 44)
+                        .background(Palette.surface, in: Capsule())
+                        .accessibilityLabel("Command Tab, switch app")
+                        .disabled(isPreview || pointer.dragging || connection.phase != .streaming)
+                        .padding(6)
+                    }
                     .overlay(alignment: leftHanded ? .topLeading : .topTrailing) {
                         Button {
                             precision.toggle()

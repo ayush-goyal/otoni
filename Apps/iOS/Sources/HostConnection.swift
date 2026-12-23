@@ -106,6 +106,19 @@ final class HostConnection: ObservableObject {
     @Published private(set) var focusedWindow: CGRect?
     private var windowToken: UUID?
 
+    func cycleApp(focus: Bool, sameApp: Bool = false) {
+        guard phase == .streaming, !switchingDisplay, skydive?.isWorking != true else { return }
+        guard hostInfo?.supportsAppCycle == true else {
+            if focus { clearWindow() }
+            send(sameApp ? .key(key: .character("`"), modifiers: [.command]) : .key(key: .named(.tab), modifiers: [.command]))
+            return
+        }
+        // Reveal the whole switcher, then fit the selected app on its reply.
+        windowToken = focus ? UUID() : nil
+        focusedWindow = nil
+        desktop(.cycleApp(focus: windowToken, sameApp: sameApp))
+    }
+
     func focusWindow(x: Double, y: Double) {
         guard hostInfo?.supportsWindowFocus == true, !switchingDisplay, phase == .streaming else { return }
         let token = UUID()
