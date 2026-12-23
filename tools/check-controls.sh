@@ -27,14 +27,12 @@ let package = Package(name: "OtoniCore", targets: [
 SWIFT
 cp "${sources[@]}" Sources/OtoniCore/
 cp "$tests"/{BrowserWire,PairingLink,VoiceCapture,RemoteControls,InputSequencer,SessionPolicy}Tests.swift Tests/OtoniCoreTests/
-swift_flags=()
-link_flags=()
 if [[ ${1:-} == blood ]]; then
     out="$root/.build/blood/native"
-    swift_flags=(-D C3_BLOOD -I "$out")
-    link_flags=("$out/libC3Blood.a")
+    set -- -D C3_BLOOD -I "$out" "$out/libC3Blood.a"
     swift test -Xswiftc -DC3_BLOOD -Xswiftc "-I$out" -Xlinker "$out/libC3Blood.a"
 else
+    set --
     swift test
 fi
 
@@ -42,5 +40,5 @@ fi
 grep -vE '^(import UIKit|import OtoniCore|@preconcurrency import WebRTC)' \
     "$root/Apps/iOS/Sources/HostConnection.swift" > HostConnection.swift
 swiftc -swift-version 5 -parse-as-library HostConnection.swift "$root/tools/tests/TransportHarness.swift" \
-    "$core"/{Messages,Constants,SessionPolicy}.swift "${swift_flags[@]}" "${link_flags[@]}" -o transport
+    "$core"/{Messages,Constants,SessionPolicy}.swift "$@" -o transport
 ./transport

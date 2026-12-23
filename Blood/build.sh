@@ -4,13 +4,13 @@ cd "$(dirname "$0")/.."
 target=${1:-native}
 out="$PWD/.build/blood/$target"
 mkdir -p "$out"
-args=()
+set --
 case "$target" in
   native) ;;
-  macos-arm64|ios-arm64|ios-sim-arm64) args=(--target "$target") ;;
+  macos-arm64|ios-arm64|ios-sim-arm64) set -- --target "$target" ;;
   *) echo "Unsupported target $target" >&2; exit 2 ;;
 esac
-(cd Blood && blood build c3.decode --release --emit staticlib "${args[@]}" \
+(cd Blood && blood build c3.decode --release --emit staticlib "$@" \
   --emit-header "$out/C3.h" -o "$out/libC3Blood.a")
 echo 'module C3Blood { header "C3.h" export * }' > "$out/module.modulemap"
 if [[ "$target" != native ]]; then
